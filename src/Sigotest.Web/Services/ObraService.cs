@@ -40,6 +40,26 @@ public class ObraService(IDbContextFactory<AppDbContext> dbFactory, ICurrentUser
             .ToListAsync();
     }
 
+    /// <summary>
+    /// Obras con todos los datos de la ficha, para el Excel del listado. Con
+    /// <paramref name="ids"/>, solo esas y en ese orden (el de la grilla, con su búsqueda,
+    /// filtros y orden); sin ids, todas por nombre como la grilla.
+    /// </summary>
+    public async Task<List<ObraVM>> ListarParaExportarAsync(IReadOnlyList<int>? ids)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var query = db.Obras.AsNoTracking().Include(o => o.DirectorUsuario).AsQueryable();
+        if (ids is not null) query = query.Where(o => ids.Contains(o.Id));
+        var obras = (await query.OrderBy(o => o.Nombre).ToListAsync())
+            .Select(o => Mapear(o, new ObraVM()))
+            .ToList();
+        if (ids is null) return obras;
+
+        var posicion = new Dictionary<int, int>();
+        for (var i = 0; i < ids.Count; i++) posicion.TryAdd(ids[i], i);
+        return obras.OrderBy(o => posicion[o.Id]).ToList();
+    }
+
     /// <summary>Obra completa para el formulario de edición. Null si no existe.</summary>
     public async Task<ObraVM?> ObtenerAsync(int id)
     {

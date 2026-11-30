@@ -26,7 +26,7 @@ public class PlanificacionExportController(IDbContextFactory<AppDbContext> dbFac
     [HttpGet]
     public async Task<IActionResult> General(string? modo, int? anio, int? mes, string? obras)
     {
-        var obraIds = ParseIds(obras);
+        var obraIds = ExcelHelpers.ParseIds(obras);
         var filas = await FilasAsync(modo, anio, mes, obraIds, obraId: null);
         if (filas is null) return BadRequest("Modo de export inválido o corte incompleto.");
 
@@ -333,14 +333,5 @@ public class PlanificacionExportController(IDbContextFactory<AppDbContext> dbFac
             _ => f.Tipo.ToString()
         };
         return f.Concepto == ConceptoPlanMonto.AnticipoFinanciero ? $"Anticipo {bloque}" : bloque;
-    }
-
-    private static List<int>? ParseIds(string? csv)
-    {
-        if (string.IsNullOrWhiteSpace(csv)) return null;
-        var ids = new List<int>();
-        foreach (var parte in csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-            if (int.TryParse(parte, out var id)) ids.Add(id);
-        return ids.Count > 0 ? ids : null;
     }
 }
