@@ -1,5 +1,6 @@
 @page "/estructuras/{Id:int}/importar"
 @attribute [Authorize(Roles = Roles.Certificaciones)]
+@implements IDisposable
 @inject EstructuraService Estructuras
 @inject NavigationManager Nav
 @inject DialogService DialogService
@@ -48,7 +49,7 @@ else
                 <RadzenColumn Size="12" SizeMD="4">
                     <RadzenFormField Text="Hoja" Variant="Variant.Outlined" style="width:100%">
                         <RadzenDropDown @bind-Value="hojaElegida" Data="@eleccion.Opciones" TextProperty="Etiqueta" ValueProperty="Nombre"
-                                        TValue="string" Placeholder="-- Seleccionar hoja --" style="width:100%" Change="@(_ => Analizar())" />
+                                        TValue="string" Placeholder="-- Seleccionar hoja --" style="width:100%" Change="@(_ => AnalizarAsync())" />
                     </RadzenFormField>
                 </RadzenColumn>
                 @if (analisis?.Layout == LayoutEstructura.Balance)
@@ -56,7 +57,7 @@ else
                     <RadzenColumn Size="12" SizeMD="3">
                         <RadzenFormField Text="Columnas a importar" Variant="Variant.Outlined" style="width:100%">
                             <RadzenDropDown @bind-Value="grupo" Data="@Grupos" TextProperty="Etiqueta" ValueProperty="Valor"
-                                            TValue="GrupoBalance" style="width:100%" Change="@(_ => Analizar())" />
+                                            TValue="GrupoBalance" style="width:100%" Change="@(_ => AnalizarAsync())" />
                         </RadzenFormField>
                     </RadzenColumn>
                 }
@@ -227,8 +228,10 @@ else
     private EstructuraService.ModoImportacion modo = EstructuraService.ModoImportacion.Agregar;
     // Leer la planilla y guardar son estados distintos: el botón no dice «Importando...»
     // mientras solo se lee, y una lectura no reactiva el botón de una importación en curso.
+    // «leyendo» incluye el análisis de las hojas (fuera del circuito, ver AnalisisEnSegundoPlano).
     private bool leyendo;
     private bool importando;
+    private readonly AnalisisEnSegundoPlano enSegundoPlano = new();
 
     // Derivados de las secciones elegidas (se recalculan en ActualizarVista, no por render).
     private List<FilaEstructuraImport> filasVista = new();
@@ -252,14 +255,25 @@ else
     // Cada cambio del selector descarta todo lo anterior: al elegir otro archivo llega
     // primero Leyendo (sin libro) y nunca queda a la vista ni se importa el libro viejo.
     // El grupo del balance vuelve a Demasía, el valor por defecto documentado.
-    private void OnPlanilla(SelectorPlanilla.Estado estado)
+    private async Task OnPlanilla(SelectorPlanilla.Estado estado)
     {
         leyendo = estado.Leyendo;
         eleccion = null; hojaElegida = null; grupo = GrupoBalance.Demasia;
-        if (estado.Libro is not null)
+        if (estado.Libro is null)
+        {
+            enSegundoPlano.Cancelar();
+        }
+        else
         {
             // Etiquetas y preselección viven en ImportadorEstructura.EvaluarHojas, con tests.
-            eleccion = ImportadorEstructura.EvaluarHojas(estado.Libro);
+            // Analiza cada hoja: fuera del circuito, para que la pantalla no se trabe con un
+            // libro grande.
+            leyendo = true;
+            var libro = estado.Libro;
+            var (vigente, nueva) = await enSegundoPlano.EjecutarAsync(ct => ImportadorEstructura.EvaluarHojas(libro, ct));
+            if (!vigente) return;
+            leyendo = false;
+            eleccion = nueva!;
             foreach (var opcion in eleccion.Opciones.Where(o => o.Falla is not null))
                 Logger.LogError(opcion.Falla, "Falló la evaluación de la hoja «{Hoja}».", opcion.Nombre);
             hojaElegida = eleccion.Elegida?.Nombre;
@@ -267,30 +281,42 @@ else
                 Notifications.Notify(NotificationSeverity.Warning, "Sin planilla reconocible",
                     $"Ninguna hoja tiene el encabezado de una planilla de ítems ({ImportadorEstructura.EncabezadoBuscado}). Elegí la hoja a mano para ver el motivo.", 7000);
         }
-        Analizar();
+        await AnalizarAsync();
     }
 
-    private void Analizar()
+    private async Task AnalizarAsync()
     {
         analisis = null;
         var hoja = eleccion?.Opciones.FirstOrDefault(o => o.Nombre == hojaElegida)?.Hoja;
         if (hoja is not null)
         {
-            try
-            {
-                analisis = ImportadorEstructura.Analizar(hoja, grupo);
-            }
-            catch (Exception ex)
-            {
-                // Un error inesperado del parser se muestra en la vista previa (con su hoja)
-                // en vez de terminar en el ErrorBoundary del layout.
-                Logger.LogError(ex, "Falló el análisis de la hoja «{Hoja}» ({Grupo}).", hoja.Nombre, grupo);
-                analisis = new AnalisisEstructura { Error = $"No se pudo analizar la hoja «{hoja.Nombre}»: ocurrió un error inesperado y quedó registrado. Probá con otra hoja." };
-            }
+            var grupoElegido = grupo;
+            leyendo = true;
+            var (vigente, nuevo) = await enSegundoPlano.EjecutarAsync(_ => AnalizarHoja(hoja, grupoElegido));
+            if (!vigente) return;
+            leyendo = false;
+            analisis = nuevo!;
             seccionesElegidas = analisis.Secciones.Select(s => s.Indice).ToList();
         }
         ActualizarVista();
     }
+
+    // Corre fuera del circuito. Un error inesperado del parser se muestra en la vista previa
+    // (con su hoja) en vez de terminar en el ErrorBoundary del layout.
+    private AnalisisEstructura AnalizarHoja(HojaExcel hoja, GrupoBalance grupoElegido)
+    {
+        try
+        {
+            return ImportadorEstructura.Analizar(hoja, grupoElegido);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogError(ex, "Falló el análisis de la hoja «{Hoja}» ({Grupo}).", hoja.Nombre, grupoElegido);
+            return new AnalisisEstructura { Error = $"No se pudo analizar la hoja «{hoja.Nombre}»: ocurrió un error inesperado y quedó registrado. Probá con otra hoja." };
+        }
+    }
+
+    public void Dispose() => enSegundoPlano.Dispose();
 
     private IEnumerable<SeccionEstructuraImport> SeccionesSeleccionadas =>
         analisis is { Error: null }

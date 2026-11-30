@@ -450,6 +450,17 @@ public class ImportadorEstructuraTests
     // ── Elección de hoja ─────────────────────────────────────────────────────────
 
     [Fact]
+    public void EvaluarHojas_Cancelado_CortaSinMarcarLaHojaComoFallida()
+    {
+        // Salir de la página cancela el análisis de un libro grande: no sigue con las hojas que
+        // faltan ni lo confunde con una hoja que falló (que se atrapa y se marca).
+        var desglose = Hoja("03-SD-EAG", EncabezadoDesglose, ["A.1", "Ítem", "u", 1, 2, 2]);
+
+        Assert.Throws<OperationCanceledException>(() =>
+            ImportadorEstructura.EvaluarHojas(new LibroExcel([desglose]), new CancellationToken(canceled: true)));
+    }
+
+    [Fact]
     public void EvaluarHojas_VisibleConDesgloseAntesQueCotizacion_YLasOcultasAlFinal()
     {
         // BED de Agüero: « Balance EDyA» está oculta y también tiene encabezado de desglose.
