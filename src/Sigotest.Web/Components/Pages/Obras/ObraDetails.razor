@@ -219,8 +219,9 @@ else
                         <Columns>
                             <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="Numero" Title="N°" Width="@AnchoColumna.NumeroOrdenable" TextAlign="TextAlign.Center" />
                             <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="Insumo" Title="Insumo" />
+                            @* Hasta 4 decimales, como se guardan (con N2, 33,3333 se veía 33,33). *@
                             <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="PesoPorcentaje" Title="Peso %" Width="@AnchoColumna.Porcentaje"
-                                                  FormatString="{0:N2}" TextAlign="TextAlign.Right" />
+                                                  FormatString="{0:#,##0.00##}" TextAlign="TextAlign.Right" />
                             <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="DescripcionINDEC" Title="Índice INDEC" />
                         </Columns>
                     </RadzenDataGrid>

@@ -366,6 +366,22 @@ public class ConvencionesUiTests
     }
 
     [Fact]
+    public void Pesos_ConSusCuatroDecimales()
+    {
+        // Los pesos de la ponderación se guardan con 4 decimales: con N2, tres pesos de 33,3333
+        // se veían «33,33» y la tabla decía «suman 100,00 %» aunque el cálculo la rechazaba.
+        var con2Decimales = new Regex(
+            @"(PesoPorcentaje|SumaPesos)(\.ToString\(""N2""\)|:N2\b)" +
+            @"|Property=""PesoPorcentaje""[^>]*FormatString=""\{0:N2\}""");
+        var infractores = Directory.EnumerateFiles(Componentes(), "*.razor", SearchOption.AllDirectories)
+            .Where(f => con2Decimales.IsMatch(File.ReadAllText(f)))
+            .Select(Path.GetFileName)
+            .ToList();
+
+        Assert.Empty(infractores);
+    }
+
+    [Fact]
     public void ErrorBoundary_SinElMensajeDeLaExcepcion()
     {
         // El mensaje de una excepción es técnico, en inglés y a veces nombra tablas: no se

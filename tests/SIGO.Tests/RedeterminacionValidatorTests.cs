@@ -20,6 +20,16 @@ public class RedeterminacionValidatorTests
     }
 
     [Fact]
+    public void Calcular_ConPesosDe4Decimales_MuestraLaSumaReal()
+    {
+        // Tres pesos de 33,3333 suman 99,9999: con 2 decimales el mensaje decía «suma 100,00% y
+        // debe sumar 100%». Se mira el final del número para no depender de la cultura.
+        var error = RedeterminacionValidator.Calcular(3 * 33.3333m);
+
+        Assert.Contains("9999%", error);
+    }
+
+    [Fact]
     public void GuardarDisparo_SinCoeficienteTotal_Rechaza()
     {
         Assert.NotNull(RedeterminacionValidator.GuardarDisparo(null));
