@@ -1227,6 +1227,17 @@ else
         finally { procesando = false; }
     }
 
+    /// <summary>
+    /// Id del plan, creándolo si la obra todavía no tiene: el plan nace con la primera
+    /// escritura (primer bloque u obra finalizada), no al abrir la página.
+    /// </summary>
+    private async Task<int> PlanIdAsync()
+    {
+        if (vm!.PlanificacionId == 0)
+            vm.PlanificacionId = await Service.CrearPlanAsync(ObraId);
+        return vm.PlanificacionId;
+    }
+
     private async Task AgregarBloqueAsync()
     {
         if (procesando) return;
@@ -1244,7 +1255,7 @@ else
             if (elegido is not AgregarBloqueDialog.Resultado r) return;
 
             if (await Persistencia.EjecutarAsync(
-                    () => Service.AgregarAutorizanteAsync(vm!.PlanificacionId, r.Tipo, null, r.Denominacion),
+                    async () => await Service.AgregarAutorizanteAsync(await PlanIdAsync(), r.Tipo, null, r.Denominacion),
                     Notifications))
             {
                 Notifications.Notify(NotificationSeverity.Success, "Bloque agregado", TipoTexto(r.Tipo), 3000);
@@ -1287,7 +1298,11 @@ else
             if (puedeEditar && HayCambiosSinGuardar() && !await GuardarGrillaCoreAsync())
                 return;
 
-            if (await Persistencia.EjecutarAsync(() => Service.MarcarCargadaAsync(vm!.PlanificacionId, vm.RowVersion), Notifications))
+            // Sin plan todavía (se crea con el primer bloque): la misma regla que un plan sin
+            // bloques, en vez de «Planificación no encontrada».
+            if (await Persistencia.EjecutarAsync(() => vm!.PlanificacionId == 0
+                    ? throw new InvalidOperationException(PlanificacionValidator.MarcarCargada(vm.Estado, 0))
+                    : Service.MarcarCargadaAsync(vm.PlanificacionId, vm.RowVersion), Notifications))
                 Notifications.Notify(NotificationSeverity.Success, "Cargado", "Plan guardado y marcado como Cargado.", 4000);
             await BuildStateAsync();
         }
@@ -1332,7 +1347,7 @@ else
         try
         {
             if (await Persistencia.EjecutarAsync(
-                    () => Service.MarcarObraFinalizadaAsync(vm!.PlanificacionId, finalizada), Notifications))
+                    async () => await Service.MarcarObraFinalizadaAsync(await PlanIdAsync(), finalizada), Notifications))
                 Notifications.Notify(NotificationSeverity.Success, "Guardado",
                     finalizada ? "Obra marcada como finalizada: queda fuera del ciclo mensual." : "Obra reincorporada al ciclo mensual.", 5000);
             await BuildStateAsync();

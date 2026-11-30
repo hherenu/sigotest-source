@@ -81,8 +81,27 @@ public class PlanificacionService(
     }
 
     /// <summary>
+    /// Id del plan de la obra, creándolo en Pendiente si todavía no existe. Lo llama la
+    /// página con la primera escritura (el primer bloque o marcar la obra finalizada):
+    /// abrirla no lo crea (ver <see cref="BuildVmAsync"/>).
+    /// </summary>
+    public async Task<int> CrearPlanAsync(int obraId)
+    {
+        ExigirRol(Roles.PlanificacionEdicion, "empezar la planificación de la obra");
+        await using var db = await dbFactory.CreateDbContextAsync();
+
+        if (!await db.Obras.AnyAsync(o => o.Id == obraId))
+            throw new InvalidOperationException("Obra no encontrada.");
+        await ExigirObraAsignadaAsync(db, obraId);
+        return (await GetOrCreateAsync(db, obraId)).Id;
+    }
+
+    /// <summary>
     /// Construye el VM de la grilla: bloques × períodos × monedas.
     /// Los subtotales y totales los calcula la página sobre los valores en edición.
+    /// Solo lee: sin plan devuelve uno vacío en Pendiente con PlanificacionId 0. Antes
+    /// mirar la página creaba el plan, y con eso la obra ya no se podía eliminar y en el
+    /// listado pasaba de «Sin iniciar» a «Pendiente».
     /// </summary>
     public async Task<PlanificacionVM> BuildVmAsync(int obraId)
     {
@@ -90,7 +109,9 @@ public class PlanificacionService(
 
         var obra = await db.Obras.FirstOrThrowAsync(o => o.Id == obraId, "Obra no encontrada.");
 
-        var plan = await GetOrCreateAsync(db, obraId);
+        var plan = await db.Planificaciones.AsNoTracking()
+            .Include(p => p.Autorizantes).ThenInclude(a => a.Montos)
+            .FirstOrDefaultAsync(p => p.ObraId == obraId);
 
         // Mes de inicio y su etiqueta: los mismos que usa el circuito (ReglasDelCircuito),
         // para que la lista de pendientes de la página diga exactamente lo que se va a exigir.
@@ -99,23 +120,23 @@ public class PlanificacionService(
 
         var vm = new PlanificacionVM
         {
-            PlanificacionId = plan.Id,
-            Estado = plan.Estado,
-            FechaTomaConocimiento = plan.FechaTomaConocimiento,
-            MotivoRevision = plan.MotivoRevision,
-            Correcciones = plan.Correcciones,
-            ObraFinalizada = plan.ObraFinalizada,
+            PlanificacionId = plan?.Id ?? 0,
+            Estado = plan?.Estado ?? EstadoPlanificacion.Pendiente,
+            FechaTomaConocimiento = plan?.FechaTomaConocimiento,
+            MotivoRevision = plan?.MotivoRevision,
+            Correcciones = plan?.Correcciones,
+            ObraFinalizada = plan?.ObraFinalizada ?? false,
             ObraId = obra.Id,
             ObraNombre = obra.Nombre,
             NumeroLicitacion = obra.NumeroLicitacion,
             Presupuestos = obra.Presupuestos,
             InicioEtiqueta = etiquetaInicio,
             Inicio = etiquetaInicio is null ? null : new PeriodoVM(inicio.Year, inicio.Month),
-            RowVersion = plan.RowVersion,
+            RowVersion = plan?.RowVersion ?? [],
             Periodos = PeriodosDe(obra)
         };
 
-        foreach (var aut in plan.Autorizantes.OrderBy(a => a.Tipo).ThenBy(a => a.Numero))
+        foreach (var aut in (plan?.Autorizantes ?? []).OrderBy(a => a.Tipo).ThenBy(a => a.Numero))
         {
             var bloque = new BloqueAutorizanteVM
             {
