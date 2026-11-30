@@ -48,6 +48,46 @@ public class ServiciosQueryTests(LocalDbFixture fixture) : IClassFixture<LocalDb
     }
 
     [Fact]
+    public async Task EliminarObra_ConPlanVacio_SeVaConElPlan_ConBloquesOVersiones_Rechaza()
+    {
+        // Antes con solo abrir la planificación se creaba un plan vacío y la obra ya no se
+        // podía eliminar: los que quedaron así en la base no deben seguir trabándola.
+        int vaciaId, conBloqueId, conVersionId;
+        await using (var db = fixture.CrearContexto())
+        {
+            var vacia = new Obra { Nombre = "Sonda plan vacío", NumeroLicitacion = "S-3" };
+            var conBloque = new Obra { Nombre = "Sonda plan con bloque", NumeroLicitacion = "S-4" };
+            var conVersion = new Obra { Nombre = "Sonda plan con versión", NumeroLicitacion = "S-5" };
+            db.Obras.AddRange(vacia, conBloque, conVersion);
+            await db.SaveChangesAsync();
+            db.Planificaciones.AddRange(
+                new Planificacion { ObraId = vacia.Id },
+                new Planificacion { ObraId = conBloque.Id, Autorizantes = [new Autorizante { Tipo = TipoAutorizante.Basica }] },
+                new Planificacion { ObraId = conVersion.Id });
+            db.PlanificacionSnapshots.Add(new PlanificacionSnapshot
+                { ObraId = conVersion.Id, Anio = 2026, Mes = 10, FechaTomaConocimiento = new DateTime(2026, 10, 12) });
+            await db.SaveChangesAsync();
+            (vaciaId, conBloqueId, conVersionId) = (vacia.Id, conBloque.Id, conVersion.Id);
+        }
+
+        foreach (var id in new[] { conBloqueId, conVersionId })
+        {
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => ObraSvc().EliminarAsync(id, []));
+            Assert.Contains("planificación", ex.Message);
+        }
+
+        byte[] rv;
+        await using (var db = fixture.CrearContexto())
+            rv = (await db.Obras.AsNoTracking().FirstAsync(o => o.Id == vaciaId)).RowVersion;
+        Assert.True(await ObraSvc().EliminarAsync(vaciaId, rv));
+        await using (var db = fixture.CrearContexto())
+        {
+            Assert.False(await db.Obras.AnyAsync(o => o.Id == vaciaId));
+            Assert.False(await db.Planificaciones.AnyAsync(p => p.ObraId == vaciaId));
+        }
+    }
+
+    [Fact]
     public async Task ListarUsuarios_ProyeccionDirecta_TraeRolesYOrdenPorNombre()
     {
         await using (var db = fixture.CrearContexto())

@@ -149,6 +149,69 @@ public class HelpersTests
         }
     }
 
+    // ── Análisis de planillas fuera del circuito ───────────────────────────────
+
+    private static readonly TimeSpan Espera = TimeSpan.FromSeconds(10);
+
+    [Fact]
+    public async Task AnalisisEnSegundoPlano_UnoNuevoCancelaYDescartaElAnterior()
+    {
+        // Elegir otro archivo u otra hoja mientras se analiza: el resultado viejo no se muestra.
+        using var analisis = new AnalisisEnSegundoPlano();
+        using var empezo = new ManualResetEventSlim();
+        var cancelado = false;
+        var primero = analisis.EjecutarAsync(ct =>
+        {
+            empezo.Set();
+            cancelado = ct.WaitHandle.WaitOne(Espera);
+            ct.ThrowIfCancellationRequested();
+            return 1;
+        });
+        Assert.True(empezo.Wait(Espera));
+
+        Assert.Equal((true, 2), await analisis.EjecutarAsync(_ => 2));
+        Assert.Equal((false, 0), await primero);
+        Assert.True(cancelado);
+    }
+
+    [Fact]
+    public async Task AnalisisEnSegundoPlano_ElQueNoMiraElTokenTambienSeDescarta()
+    {
+        using var analisis = new AnalisisEnSegundoPlano();
+        using var empezo = new ManualResetEventSlim();
+        using var soltar = new ManualResetEventSlim();
+        var primero = analisis.EjecutarAsync(_ => { empezo.Set(); soltar.Wait(Espera); return 1; });
+        Assert.True(empezo.Wait(Espera));
+
+        var segundo = await analisis.EjecutarAsync(_ => 2);
+        soltar.Set();
+
+        Assert.Equal((true, 2), segundo);
+        Assert.Equal((false, 0), await primero);
+    }
+
+    [Fact]
+    public async Task AnalisisEnSegundoPlano_DisposeCancelaElAnalisisEnCurso()
+    {
+        // Cerrar el diálogo o salir de la página: antes el análisis seguía hasta terminar.
+        var analisis = new AnalisisEnSegundoPlano();
+        using var empezo = new ManualResetEventSlim();
+        var cancelado = false;
+        var enCurso = analisis.EjecutarAsync(ct =>
+        {
+            empezo.Set();
+            cancelado = ct.WaitHandle.WaitOne(Espera);
+            ct.ThrowIfCancellationRequested();
+            return 1;
+        });
+        Assert.True(empezo.Wait(Espera));
+
+        analisis.Dispose();
+
+        Assert.Equal((false, 0), await enCurso);
+        Assert.True(cancelado);
+    }
+
     // ── Temas (cookie SIGOTheme) ────────────────────────────────────────────────
 
     [Theory]

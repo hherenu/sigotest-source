@@ -148,10 +148,13 @@ public static partial class ImportadorCertificado
     /// que esté visible, que tenga más renglones y más % del mes cargados. Una hoja que no se
     /// puede analizar queda en la lista como «no se pudo analizar» y no impide usar las demás.
     /// </summary>
-    public static EleccionHojaCertificado EvaluarHojas(LibroExcel libro, int numero, int mes, int anio)
+    public static EleccionHojaCertificado EvaluarHojas(LibroExcel libro, int numero, int mes, int anio,
+        CancellationToken cancelacion = default)
     {
         var opciones = libro.Hojas.Select(h =>
         {
+            // Entre hoja y hoja: cerrar el diálogo corta el análisis de un libro grande.
+            cancelacion.ThrowIfCancellationRequested();
             try
             {
                 var analisis = EsHojaDeCertificado(h) ? Analizar(h) : null;

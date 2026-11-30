@@ -27,7 +27,7 @@
                 <tr class="@(f.KiK0.HasValue ? "" : "row-warning")">
                     <td class="centro">@f.Numero</td>
                     <td>@f.Insumo</td>
-                    <td class="num">@f.PesoPorcentaje.ToString("N2")%</td>
+                    <td class="num">@Fmt.HastaN4(f.PesoPorcentaje)%</td>
                     <td class="num">@f.ValorMesBase?.ToString("N2")</td>
                     <td class="num">@f.ValorMesSalto?.ToString("N2")</td>
                     <td class="num">@f.KiK0?.ToString("N2")</td>

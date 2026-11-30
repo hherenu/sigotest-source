@@ -157,10 +157,12 @@ public static class ImportadorEstructura
     /// visibles. Una hoja que no se puede evaluar queda en la lista como «no se pudo
     /// analizar» y no impide usar las demás.
     /// </summary>
-    public static EleccionHojaEstructura EvaluarHojas(LibroExcel libro)
+    public static EleccionHojaEstructura EvaluarHojas(LibroExcel libro, CancellationToken cancelacion = default)
     {
         var opciones = libro.Hojas.Select(h =>
         {
+            // Entre hoja y hoja: salir de la página corta el análisis de un libro grande.
+            cancelacion.ThrowIfCancellationRequested();
             LayoutEstructura? layout;
             try
             {

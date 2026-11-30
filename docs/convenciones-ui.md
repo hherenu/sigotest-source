@@ -385,6 +385,7 @@ Una sola escala para que las páginas hermanas se vean iguales.
 | Montos | `Fmt.Money` («$ 1.234,56», vacío si es 0) o `Fmt.N2` |
 | Cantidades y precios unitarios | `Fmt.HastaN4` (2 a 4 decimales) y `Fmt.Qty` (vacío si es 0) |
 | Porcentajes | `Fmt.N2(p) + "%"` (4 decimales: `Fmt.N4`) |
+| Pesos de la ponderación y su suma | **[T]** `Fmt.HastaN4` (se guardan con 4 decimales; en grilla, `FormatString="{0:#,##0.00##}"`) |
 | Meses | `Fmt.MesNombre`, `MesCorto` y `MesNombreSeguro` (datos viejos) |
 | Publicaciones INDEC | `Fmt.PubRevista`, `PubLabelRevista` y `PubMayus` |
 | Moneda | `Fmt.Simbolo` |
@@ -466,6 +467,7 @@ tiene que depender de esa línea.
 | `Escala_SinFuentesNiAnchosSueltos` | Sin `font-size`/`font-weight`/`max-width` inline; diálogos con `AnchoDialogo` |
 | `Reconexion_AvisoPropioEnCastellanoParaCadaEstado` | Aviso de reconexión propio para cada estado |
 | `ErrorBoundary_SinElMensajeDeLaExcepcion` | El `ErrorContent` no muestra el mensaje de la excepción |
+| `Pesos_ConSusCuatroDecimales` | Pesos de la ponderación y su suma con `Fmt.HastaN4`, nunca con N2 |
 | `Foco_AlNavegarEnElTituloSinRecuadro` | El foco al navegar va al H1, sin recuadro |
 | `Enlaces_SinAnclaSuelta` | Sin `href="#…"`; el skip-link con la ruta actual y foco al contenido |
 | `Estilos_SinColoresFijosPorNombre` | Sin `gray`/`black`/`white`… en `app-blazor.css` |

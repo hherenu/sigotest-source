@@ -112,6 +112,33 @@ public class PlanificacionServiceTests(LocalDbFixture fx) : IClassFixture<LocalD
     }
 
     [Fact]
+    public async Task BuildVm_SinPlan_NoLoCrea_SeCreaConLaPrimeraEscritura()
+    {
+        // Antes mirar la página creaba el plan: la obra ya no se podía eliminar y en el
+        // listado pasaba de «Sin iniciar» a «Pendiente».
+        var obraId = await CrearObraAsync();
+        var (lector, _) = Crear(Roles.Gerente);
+
+        var vm = await lector.BuildVmAsync(obraId);
+
+        Assert.Equal(0, vm.PlanificacionId);
+        Assert.Equal(EstadoPlanificacion.Pendiente, vm.Estado);
+        Assert.Empty(vm.Bloques);
+        Assert.NotEmpty(vm.Periodos);
+        await using (var db = fx.CrearContexto())
+            Assert.False(await db.Planificaciones.AnyAsync(p => p.ObraId == obraId));
+        Assert.Null((await lector.ListadoAsync()).Obras.Single(o => o.Id == obraId).EstadoPlan);
+
+        // Crearlo es escribir: exige el rol de edición, y es idempotente.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => lector.CrearPlanAsync(obraId));
+        Assert.Contains("permiso", ex.Message);
+        var (editor, _) = Crear(Roles.Admin);
+        var id = await editor.CrearPlanAsync(obraId);
+        Assert.Equal(id, await editor.CrearPlanAsync(obraId));
+        Assert.Equal(id, (await lector.BuildVmAsync(obraId)).PlanificacionId);
+    }
+
+    [Fact]
     public async Task AgregarAutorizante_BasicaUnicaYAdicionalesAutonumeran()
     {
         var obraId = await CrearObraAsync();

@@ -338,6 +338,17 @@ public class ImportadorCertificadoTests
         Assert.Equal(10m, aviso.PctAnteriorSistema);
     }
 
+    [Fact]
+    public void EvaluarHojas_Cancelado_CortaSinMarcarLaHojaComoFallida()
+    {
+        // Cerrar el diálogo cancela el análisis de un libro grande: no sigue con las hojas que
+        // faltan ni lo confunde con una hoja que falló (que se atrapa y se marca).
+        var cert = HojaCert("CE B", "CERTIFICADO N°15 - JULIO/26", ("A.1", 0.25));
+
+        Assert.Throws<OperationCanceledException>(() =>
+            ImportadorCertificado.EvaluarHojas(new LibroExcel([cert]), 15, 7, 2026, new CancellationToken(canceled: true)));
+    }
+
     // ── Elección de hoja ─────────────────────────────────────────────────────────
 
     /// <summary>Hoja de certificado: cabecera, encabezado, un renglón por código (% del mes, null = vacío) y TOTAL.</summary>

@@ -8,10 +8,13 @@ namespace SIGO.Services.Validaciones;
 /// </summary>
 public static class RedeterminacionValidator
 {
-    /// <summary>Con pesos que no suman 100 el TotalKiK0 sale sesgado sin que nada lo delate.</summary>
+    /// <summary>
+    /// Con pesos que no suman 100 el TotalKiK0 sale sesgado sin que nada lo delate. La suma
+    /// va con sus 4 decimales: con 2, tres pesos de 33,3333 decían «suma 100,00% y debe sumar 100%».
+    /// </summary>
     public static string? Calcular(decimal sumaPesos) =>
         sumaPesos != 100m
-            ? $"La tabla de ponderación suma {sumaPesos:N2}% y debe sumar 100%. Corregí los pesos antes de calcular."
+            ? $"La tabla de ponderación suma {sumaPesos:#,##0.00##}% y debe sumar 100%. Corregí los pesos antes de calcular."
             : null;
 
     /// <summary>

@@ -147,6 +147,33 @@ public static class CargaCertificado
             ? bloque.Items.Count(i => !i.EsAgrupador
                 && (porItem.GetValueOrDefault(i.ItemEstructuraId) ?? 0m) != (i.PorcentajeMes ?? 0m))
             : 0);
+
+    /// <summary>
+    /// Monto del mes según lo <paramref name="tipeado"/>: el de cada ítem, el de cada rubro y
+    /// el subtotal del bloque. Antes solo la celda del ítem seguía lo tipeado; los rubros y el
+    /// subtotal mostraban lo guardado y no se movían hasta guardar. La fórmula es la misma con
+    /// que guarda GuardarItemsAsync (CertificadoService.MovimientoDeMes).
+    /// </summary>
+    public static MontosDelMes MontosMes(BloqueCertificadoVM bloque, IReadOnlyDictionary<int, decimal?> tipeado)
+    {
+        var porItem = bloque.Items.Where(i => !i.EsAgrupador).ToDictionary(
+            i => i.ItemEstructuraId,
+            i => Services.CertificadoService.MovimientoDeMes(i.CantidadContrato, i.PUBasico, i.MontoContrato,
+                tipeado.GetValueOrDefault(i.ItemEstructuraId) ?? 0m).Monto);
+        var porRubro = Components.Shared.Arbol.SumaPorAgrupador(bloque.Items,
+            i => i.AgrupadorPadreId, i => i.ItemEstructuraId, i => i.EsAgrupador,
+            i => porItem.GetValueOrDefault(i.ItemEstructuraId));
+        return new MontosDelMes(porItem, porRubro, porItem.Values.Sum());
+    }
+
+    /// <summary>Montos del mes de un bloque en la carga (ver <see cref="MontosMes"/>).</summary>
+    public sealed record MontosDelMes(
+        IReadOnlyDictionary<int, decimal> PorItem, IReadOnlyDictionary<int, decimal> PorRubro, decimal Subtotal)
+    {
+        /// <summary>Monto del mes de la fila: el del ítem, o la suma de sus ítems si es un rubro.</summary>
+        public decimal De(ItemCertificadoVM item) =>
+            (item.EsAgrupador ? PorRubro : PorItem).GetValueOrDefault(item.ItemEstructuraId);
+    }
 }
 
 /// <summary>

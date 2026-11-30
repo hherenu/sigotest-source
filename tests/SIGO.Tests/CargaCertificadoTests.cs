@@ -125,4 +125,35 @@ public class CargaCertificadoTests
         Assert.False(pct.ContainsKey(Bloque));
         Assert.Equal(7m, pct[20][ItemA]);
     }
+
+    [Fact]
+    public void MontosMes_RubrosYSubtotalSiguenLoTipeado()
+    {
+        // Antes solo la celda del ítem seguía lo tipeado: los rubros y el subtotal mostraban lo
+        // guardado (acá 0) hasta guardar. Rubro 9 contiene a A y al rubro 8, que contiene a B;
+        // C está suelto en el bloque.
+        const int Subrubro = 8;
+        var bloque = new BloqueCertificadoVM
+        {
+            CertificadoEstructuraId = Bloque,
+            Items =
+            [
+                new ItemCertificadoVM { ItemEstructuraId = Rubro, EsAgrupador = true },
+                new ItemCertificadoVM { ItemEstructuraId = ItemA, AgrupadorPadreId = Rubro, CantidadContrato = 10m, PUBasico = 100m },
+                new ItemCertificadoVM { ItemEstructuraId = Subrubro, AgrupadorPadreId = Rubro, EsAgrupador = true },
+                new ItemCertificadoVM { ItemEstructuraId = ItemB, AgrupadorPadreId = Subrubro, MontoContrato = 2000m },
+                new ItemCertificadoVM { ItemEstructuraId = ItemC, CantidadContrato = 4m, PUBasico = 25m }
+            ]
+        };
+        var tipeado = new Dictionary<int, decimal?> { [ItemA] = 50m, [ItemB] = 10m, [ItemC] = null };
+
+        var mes = CargaCertificado.MontosMes(bloque, tipeado);
+
+        Assert.Equal(500m, mes.De(bloque.Items[1]));   // 10 × 50 % × 100
+        Assert.Equal(200m, mes.De(bloque.Items[3]));   // sin cantidad: 10 % del monto de contrato
+        Assert.Equal(0m, mes.De(bloque.Items[4]));     // vacío
+        Assert.Equal(200m, mes.De(bloque.Items[2]));   // subrubro: B
+        Assert.Equal(700m, mes.De(bloque.Items[0]));   // rubro: A + subrubro
+        Assert.Equal(700m, mes.Subtotal);              // ítems, sin contar los rubros dos veces
+    }
 }

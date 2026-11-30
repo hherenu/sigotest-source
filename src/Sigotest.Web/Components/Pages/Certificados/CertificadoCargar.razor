@@ -66,6 +66,8 @@ else
 
     @foreach (var bloque in vm.Bloques.OrderBy(b => b.Orden))
     {
+        // Ítems, rubros y subtotal del mes sobre lo tipeado (antes rubros y subtotal mostraban lo guardado).
+        var mes = CargaCertificado.MontosMes(bloque, pct[bloque.CertificadoEstructuraId]);
         @* @key: sin esto, al quitar un bloque Blazor puede reutilizar los inputs del bloque equivocado. *@
         <RadzenCard @key="bloque.CertificadoEstructuraId" Variant="Variant.Outlined" class="rz-mb-3">
             <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
@@ -113,7 +115,7 @@ else
                                     <td class="col-warning"></td>
                                     <td class="num col-warning">@Fmt.Money(item.MontoAnterior)</td>
                                     <td class="col-primary"></td>
-                                    <td class="num col-primary">@Fmt.Money(item.MontoMes)</td>
+                                    <td class="num col-primary">@Fmt.Money(mes.De(item))</td>
                                 </tr>
                             }
                             else
@@ -135,7 +137,7 @@ else
                                                        Step="0.01" ShowUpDown="false" TextAlign="TextAlign.Right" style="width:110px"
                                                        aria-label="@($"% del mes — {item.Codigo} {item.Descripcion}")" />
                                     </td>
-                                    <td class="num col-primary">@Fmt.Money(LiveMonto(bloque.CertificadoEstructuraId, item))</td>
+                                    <td class="num col-primary">@Fmt.Money(mes.De(item))</td>
                                 </tr>
                             }
                         }
@@ -145,7 +147,7 @@ else
                             <td colspan="5" class="num">Subtotal @bloque.Titulo</td>
                             <td class="num">$ @Fmt.N2(bloque.TotalMontoContrato)</td>
                             <td colspan="2" class="num">$ @Fmt.N2(bloque.TotalMontoAnterior)</td>
-                            <td colspan="2" class="num">$ @Fmt.N2(bloque.TotalMontoMes)</td>
+                            <td colspan="2" class="num">$ @Fmt.N2(mes.Subtotal)</td>
                         </tr>
                     </tfoot>
                 </table>
@@ -234,14 +236,6 @@ else
 
     private static string TextoCambios(int cambios) =>
         cambios == 1 ? "1 cambio sin guardar" : $"{cambios} cambios sin guardar";
-
-    private decimal LiveMonto(int bloqueId, ItemCertificadoVM item)
-    {
-        var p = pct[bloqueId][item.ItemEstructuraId] ?? 0;
-        // Misma implementación que usa GuardarItemsAsync: lo que se muestra en vivo
-        // es exactamente lo que se guarda (antes eran dos copias de la fórmula).
-        return CertificadoService.MovimientoDeMes(item.CantidadContrato, item.PUBasico, item.MontoContrato, p).Monto;
-    }
 
     private async Task AgregarBloqueAsync()
     {

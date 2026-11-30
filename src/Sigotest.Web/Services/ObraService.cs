@@ -175,7 +175,11 @@ public class ObraService(IDbContextFactory<AppDbContext> dbFactory, ICurrentUser
                 Redeterminaciones = db.RedeterminacionesGuardadas.Count(r => r.ObraId == o.Id),
                 Estructuras = o.EstructurasCostos.Count,
                 Tablas = o.TablasPonderacion.Count,
-                Planes = db.Planificaciones.Count(p => p.ObraId == o.Id)
+                // Un plan sin bloques no guarda nada: hasta que BuildVmAsync dejó de crearlo,
+                // con solo abrir la página la obra quedaba sin poder eliminarse. Las versiones
+                // tomadas sí cuentan (son historia del plan aunque hoy no tenga bloques).
+                Planes = db.Planificaciones.Count(p => p.ObraId == o.Id && p.Autorizantes.Any())
+                    + db.PlanificacionSnapshots.Count(s => s.ObraId == o.Id)
             })
             .FirstOrDefaultAsync();
         if (deps is null) return false; // ya la borró otro usuario
@@ -183,6 +187,12 @@ public class ObraService(IDbContextFactory<AppDbContext> dbFactory, ICurrentUser
 
         var obra = await db.Obras.FirstOrDefaultAsync(o => o.Id == obraId);
         if (obra is null) return false; // ya la borró otro usuario
+
+        // El plan vacío se va con la obra. Con el filtro en el DELETE: si alguien agregó un
+        // bloque recién, el plan queda y la FK frena el borrado de la obra.
+        await db.Planificaciones
+            .Where(p => p.ObraId == obraId && !p.Autorizantes.Any())
+            .ExecuteDeleteAsync();
 
         db.Entry(obra).Property(o => o.RowVersion).OriginalValue = rowVersion;
         db.Obras.Remove(obra);

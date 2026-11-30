@@ -62,14 +62,14 @@ else
                 <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H2" class="rz-mb-0">Insumos y pesos</RadzenText>
                 <RadzenText TextStyle="TextStyle.Subtitle2" class="rz-mb-0 app-total"
                             style="@($"color:{(SumaPesos == 100m ? "var(--rz-success)" : "var(--rz-danger)")}")">
-                    Σ Pesos: @SumaPesos.ToString("N2")%
+                    Σ Pesos: @Fmt.HastaN4(SumaPesos)%
                 </RadzenText>
             </RadzenStack>
 
             @if (SumaPesos != 100m && vm.Items.Count > 0)
             {
                 <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" Shade="Shade.Lighter" AllowClose="false" class="rz-mb-3">
-                    Los pesos suman @SumaPesos.ToString("N2")% — el cálculo de redeterminación va a rechazar la tabla hasta que sumen exactamente 100%.
+                    Los pesos suman @Fmt.HastaN4(SumaPesos)% — el cálculo de redeterminación va a rechazar la tabla hasta que sumen exactamente 100%.
                 </RadzenAlert>
             }
 
@@ -87,9 +87,9 @@ else
                         <RadzenDataGridColumn TItem="ItemPonderacionVM" Property="Numero" Title="N°" Width="@AnchoColumna.Numero" TextAlign="TextAlign.Center" />
                         <RadzenDataGridColumn TItem="ItemPonderacionVM" Property="Insumo" Title="Insumo" Width="220px" />
                         <RadzenDataGridColumn TItem="ItemPonderacionVM" Title="Peso %" Width="@AnchoColumna.Porcentaje" TextAlign="TextAlign.Right">
-                            <Template Context="i">@i.PesoPorcentaje.ToString("N2")%</Template>
+                            <Template Context="i">@Fmt.HastaN4(i.PesoPorcentaje)%</Template>
                             <FooterTemplate>
-                                <b style="@($"color:{(SumaPesos == 100m ? "var(--rz-success)" : "var(--rz-danger)")}")">@SumaPesos.ToString("N2")%</b>
+                                <b style="@($"color:{(SumaPesos == 100m ? "var(--rz-success)" : "var(--rz-danger)")}")">@Fmt.HastaN4(SumaPesos)%</b>
                             </FooterTemplate>
                         </RadzenDataGridColumn>
                         <RadzenDataGridColumn TItem="ItemPonderacionVM" Title="Índice INDEC" Width="240px">
@@ -309,7 +309,7 @@ else
             // Si se borró el insumo que estaba abierto en el form, cerrarlo: si no,
             // "Guardar" apuntaría a una fila inexistente (mismo criterio que /usuarios).
             var res = await UiAcciones.ConfirmarEliminarYRecargarAsync(DialogService, Notifications,
-                $"¿Eliminar el insumo «{item.Insumo}» ({item.PesoPorcentaje:N2}%)?",
+                $"¿Eliminar el insumo «{item.Insumo}» ({Fmt.HastaN4(item.PesoPorcentaje)}%)?",
                 () => Service.EliminarItemAsync(item.Id, item.RowVersion),
                 "Insumo eliminado", item.Insumo,
                 "Ya eliminado", $"El insumo «{item.Insumo}» ya había sido eliminado por otro usuario.",
@@ -325,6 +325,6 @@ else
     {
         if (vm is not null && vm.Items.Count > 0 && SumaPesos != 100m)
             Notifications.Notify(NotificationSeverity.Warning, "Pesos incompletos",
-                $"La tabla suma {SumaPesos:N2}% — ajustá los pesos hasta llegar a 100%.", 6000);
+                $"La tabla suma {Fmt.HastaN4(SumaPesos)}% — ajustá los pesos hasta llegar a 100%.", 6000);
     }
 }
