@@ -20,4 +20,17 @@ public static class ExcelHelpers
         wb.SaveAs(stream);
         return stream.ToArray();
     }
+
+    /// <summary>
+    /// Ids que la grilla manda en la URL ("3,1,2"), en su orden. null si no vino ninguno
+    /// válido: el export toma entonces todas las filas.
+    /// </summary>
+    public static List<int>? ParseIds(string? csv)
+    {
+        if (string.IsNullOrWhiteSpace(csv)) return null;
+        var ids = new List<int>();
+        foreach (var parte in csv.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            if (int.TryParse(parte, out var id)) ids.Add(id);
+        return ids.Count > 0 ? ids : null;
+    }
 }

@@ -14,6 +14,8 @@
         @if (obras is { Count: > 0 })
         {
             <FiltrosGrilla Vista="@vista" Placeholder="Buscar licitación, obra o contratista…" />
+            <RadzenButton Text="Exportar Excel" Icon="download" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Secondary" Variant="Variant.Flat"
+                          Click="@Exportar" title="Las obras que muestra la grilla, con todos los datos de su ficha" />
         }
         @* Primary: el alta es la acción principal del listado (Success queda para
            transiciones que consolidan estado — regla de color de la app). *@
@@ -115,6 +117,23 @@ else
     {
         obras = await ObraService.ListarAsync();
         vista.Cargar(obras);
+    }
+
+    /// <summary>
+    /// Descarga el Excel de lo que muestra la grilla: la búsqueda, los filtros y el orden
+    /// aplicados (View), con todos los datos de la ficha de cada obra.
+    /// </summary>
+    private void Exportar()
+    {
+        var visibles = vista.Grid?.View?.Select(o => o.Id).ToList() ?? obras?.Select(o => o.Id).ToList() ?? [];
+        // Sin ids el endpoint exporta todas: con la grilla vacía por los filtros, avisar.
+        if (visibles.Count == 0)
+        {
+            Notifications.Notify(NotificationSeverity.Info, "Nada para exportar",
+                "Ninguna obra coincide con la búsqueda y los filtros aplicados.", 4000);
+            return;
+        }
+        Nav.NavigateTo($"ObrasExport/Listado?obras={string.Join(",", visibles)}", forceLoad: true);
     }
 
     /// <summary>Abre una sección de la obra; su «Volver» trae de nuevo al listado (RetornoObra).</summary>
