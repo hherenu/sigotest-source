@@ -38,7 +38,11 @@ línea, por qué.
   Obras»). Lo resuelve `RetornoObra`: el listado lo marca, la ficha lo desmarca y las pantallas
   internas no lo tocan. Un F5 lo olvida y vuelve a la ficha.
 - **Nombres**: el del módulo es el mismo en menú, Home, H1 y `PageTitle`. Los subítems de un grupo
-  del menú se abrevian (Redeterminación › «Calcular» es la página «Calcular Redeterminación»).
+  del menú se abrevian (Redeterminación › «Calcular» es la página «Calcular Redeterminación»;
+  Redeterminación › «Índices», la página «Índices INDEC»).
+- **[T] Menú lateral**, en este orden: Inicio, Obras, Planificación, Redeterminación (Calcular,
+  Historial, Índices) y Usuarios. Las tarjetas del Home, en el mismo orden. *Por qué:* los índices
+  son el insumo de la redeterminación.
 
 ### Títulos dentro de la página
 
@@ -470,6 +474,8 @@ tiene que depender de esa línea.
 | `Pesos_ConSusCuatroDecimales` | Pesos de la ponderación y su suma con `Fmt.HastaN4`, nunca con N2 |
 | `Foco_AlNavegarEnElTituloSinRecuadro` | El foco al navegar va al H1, sin recuadro |
 | `Enlaces_SinAnclaSuelta` | Sin `href="#…"`; el skip-link con la ruta actual y foco al contenido |
+| `Menu_EnSuOrdenConIndicesEnRedeterminacion` | Orden del menú lateral; Índices dentro de Redeterminación |
+| `Portada_TarjetasEnElOrdenDelMenu` | Tarjetas del Home en el orden del menú, con el nombre completo |
 | `Estilos_SinColoresFijosPorNombre` | Sin `gray`/`black`/`white`… en `app-blazor.css` |
 | `Celdas_EnTextoSinBadgesNiColorDeEstado` | Sin badges ni íconos en color en celdas; sin color de texto en los listados |
 

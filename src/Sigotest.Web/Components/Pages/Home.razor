@@ -70,16 +70,18 @@
         var user = (await AuthState).User;
         nombre = user.Identity?.Name is { } wu ? CuentaWindows.SinDominio(wu) : null;
 
-        // Mismo criterio que el menú lateral de MainLayout: un módulo por rol.
-        if (Roles.TieneAlguno(user.IsInRole, Roles.Certificaciones))
-        {
+        // Mismo criterio y orden que el menú lateral de MainLayout: un módulo por rol.
+        var certificaciones = Roles.TieneAlguno(user.IsInRole, Roles.Certificaciones);
+        if (certificaciones)
             modulos.Add(new("Obras", "Catálogo de obras, certificados y estructuras de costos", "apartment", "obras"));
+        if (Roles.TieneAlguno(user.IsInRole, Roles.Planificacion))
+            modulos.Add(new("Planificación", "Curvas de inversión por obra y circuito de aprobación", "event_note", "planificacion"));
+        if (certificaciones)
+        {
             modulos.Add(new("Calcular Redeterminación", "Cálculo de variación por tabla de ponderación", "calculate", "redeterminacion/calcular"));
             modulos.Add(new("Historial de Redeterminaciones", "Disparos de redeterminación guardados", "history", "redeterminacion/historial"));
             modulos.Add(new("Índices INDEC", "Catálogo de índices y carga de publicaciones", "trending_up", "indices"));
         }
-        if (Roles.TieneAlguno(user.IsInRole, Roles.Planificacion))
-            modulos.Add(new("Planificación", "Curvas de inversión por obra y circuito de aprobación", "event_note", "planificacion"));
         if (user.IsInRole(Roles.Admin))
             modulos.Add(new("Usuarios", "Alta de usuarios y asignación de roles", "group", "usuarios"));
 
