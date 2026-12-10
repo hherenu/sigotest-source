@@ -473,6 +473,37 @@ public class ConvencionesUiTests
     }
 
     [Fact]
+    public void Menu_EnSuOrdenConIndicesEnRedeterminacion()
+    {
+        // Inicio, Obras, Planificación, Redeterminación (Calcular, Historial, Índices), Usuarios.
+        var layout = File.ReadAllText(Path.Combine(Componentes(), "Layout", "MainLayout.razor"));
+        var items = Regex.Matches(layout, @"<RadzenPanelMenuItem Text=""(?<t>[^""]+)""")
+            .Select(m => m.Groups["t"].Value);
+        var grupo = Regex.Match(layout,
+            @"<RadzenPanelMenuItem Text=""Redeterminación""[^>]*[^/]>(?<hijos>.*?)</RadzenPanelMenuItem>",
+            RegexOptions.Singleline);
+        var hijos = Regex.Matches(grupo.Groups["hijos"].Value, @"<RadzenPanelMenuItem Text=""(?<t>[^""]+)""")
+            .Select(m => m.Groups["t"].Value);
+
+        Assert.Equal(["Inicio", "Obras", "Planificación", "Redeterminación", "Calcular", "Historial", "Índices", "Usuarios"], items);
+        Assert.True(grupo.Success, "falta el grupo Redeterminación");
+        Assert.Equal(["Calcular", "Historial", "Índices"], hijos);
+        Assert.Contains(@"Text=""Índices"" Icon=""trending_up"" Path=""indices""", layout);
+    }
+
+    [Fact]
+    public void Portada_TarjetasEnElOrdenDelMenu()
+    {
+        // Las tarjetas llevan el nombre completo de cada página (no el abreviado del submenú).
+        var home = File.ReadAllText(Path.Combine(Componentes(), "Pages", "Home.razor"));
+        var tarjetas = Regex.Matches(home, @"modulos\.Add\(new\(""(?<t>[^""]+)""")
+            .Select(m => m.Groups["t"].Value);
+
+        Assert.Equal(["Obras", "Planificación", "Calcular Redeterminación", "Historial de Redeterminaciones",
+                      "Índices INDEC", "Usuarios"], tarjetas);
+    }
+
+    [Fact]
     public void Estilos_SinColoresFijosPorNombre()
     {
         // Los colores salen de tokens --rz-* para que valgan en claro y en oscuro: el «gray» fijo

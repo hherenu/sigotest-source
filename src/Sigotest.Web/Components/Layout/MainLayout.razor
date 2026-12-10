@@ -56,19 +56,24 @@
                tooltip el ícono es la única pista (y el lector de pantalla anuncia la
                ligadura Material en inglés). Expandido, title=null no emite atributo. *@
             <RadzenPanelMenuItem Text="Inicio" Icon="home" Path="" Match="NavLinkMatch.All" title="@Tooltip("Inicio")" />
+            @* Orden: Inicio, Obras, Planificación, Redeterminación, Usuarios. Obras y
+               Redeterminación comparten rol pero van en dos AuthorizeView para dejar
+               Planificación en el medio. *@
             <AuthorizeView Roles="@Roles.Certificaciones">
-                @* Calcular e Historial agrupados bajo "Redeterminación": el menú plano
-                   mezclaba estas dos acciones con los catálogos (Obras, Índices) y no
-                   se veía que son el mismo módulo. *@
-                <RadzenPanelMenuItem Text="Redeterminación" Icon="percent" title="@Tooltip("Redeterminación")">
-                    <RadzenPanelMenuItem Text="Calcular" Icon="calculate" Path="redeterminacion/calcular" title="@Tooltip("Calcular")" />
-                    <RadzenPanelMenuItem Text="Historial" Icon="history" Path="redeterminacion/historial" title="@Tooltip("Historial")" />
-                </RadzenPanelMenuItem>
                 <RadzenPanelMenuItem Text="Obras" Icon="apartment" Path="obras" title="@Tooltip("Obras")" />
-                <RadzenPanelMenuItem Text="Índices INDEC" Icon="trending_up" Path="indices" title="@Tooltip("Índices INDEC")" />
             </AuthorizeView>
             <AuthorizeView Roles="@Roles.Planificacion">
                 <RadzenPanelMenuItem Text="Planificación" Icon="event_note" Path="planificacion" title="@Tooltip("Planificación")" />
+            </AuthorizeView>
+            <AuthorizeView Roles="@Roles.Certificaciones">
+                @* Calcular, Historial e Índices agrupados bajo "Redeterminación": los
+                   índices son el insumo del cálculo. Subítems abreviados: «Índices» es la
+                   página «Índices INDEC» (docs/convenciones-ui.md, Nombres). *@
+                <RadzenPanelMenuItem Text="Redeterminación" Icon="percent" title="@Tooltip("Redeterminación")">
+                    <RadzenPanelMenuItem Text="Calcular" Icon="calculate" Path="redeterminacion/calcular" title="@Tooltip("Calcular")" />
+                    <RadzenPanelMenuItem Text="Historial" Icon="history" Path="redeterminacion/historial" title="@Tooltip("Historial")" />
+                    <RadzenPanelMenuItem Text="Índices" Icon="trending_up" Path="indices" title="@Tooltip("Índices")" />
+                </RadzenPanelMenuItem>
             </AuthorizeView>
             <AuthorizeView Roles="@Roles.Admin">
                 <RadzenPanelMenuItem Text="Usuarios" Icon="group" Path="usuarios" title="@Tooltip("Usuarios")" />
