@@ -46,12 +46,15 @@ public class PlanificacionServiceTests(LocalDbFixture fx) : IClassFixture<LocalD
         public IDisposable? OnChange(Action<T, string?> listener) => null;
     }
 
-    private (PlanificacionService Servicio, FakeEmailSender Mails) Crear(params string[] roles)
+    private (PlanificacionService Servicio, FakeEmailSender Mails) Crear(params string[] roles) =>
+        CrearComo(@"TEST\tester", roles);
+
+    private (PlanificacionService Servicio, FakeEmailSender Mails) CrearComo(string cuentaWindows, params string[] roles)
     {
         var mails = new FakeEmailSender();
         var servicio = new PlanificacionService(
             new TestDbFactory(fx.Options),
-            new FakeCurrentUser(roles),
+            new FakeCurrentUser(roles) { UserId = cuentaWindows },
             mails,
             new FakeRecipients(),
             new OptionsMonitorStub<CorreoOptions>(new CorreoOptions { BaseUrl = "http://test" }),
@@ -338,8 +341,84 @@ public class PlanificacionServiceTests(LocalDbFixture fx) : IClassFixture<LocalD
 
         // El mail de aprobación pide la acción que le toca a Presupuesto: tomar
         // conocimiento (es lo que registra la versión del mes), no es informativo.
-        Assert.Contains("Tomá conocimiento", mails.Enviados[3].Cuerpo);
+        Assert.Contains("<p>Ingresá al sistema para tomar conocimiento de la planificación de la obra.</p>", mails.Enviados[3].Cuerpo);
         Assert.DoesNotContain("no requiere ninguna acción", mails.Enviados[3].Cuerpo);
+    }
+
+    [Fact]
+    public async Task MailDeTransicion_NombraAlUsuarioPorElNombreCargadoEnUsuarios()
+    {
+        // Antes decía «DOMINIO\usuario marcó como Cargada…».
+        var cuenta = $@"TEST\u{Guid.NewGuid():N}";
+        await using (var db = fx.CrearContexto())
+        {
+            db.Usuarios.Add(new Usuario { WindowsUser = cuenta, Nombre = " Ana <Prueba> ", Activo = true });
+            await db.SaveChangesAsync();
+        }
+        var (servicio, mails) = CrearComo(cuenta, Roles.Admin);
+        var (_, plan, _) = await CrearPlanBalanceadoAsync(servicio);
+
+        await servicio.MarcarCargadaAsync(plan.Id);
+        await servicio.AprobarAsync(plan.Id);
+
+        Assert.Equal(2, mails.Enviados.Count);
+        Assert.All(mails.Enviados, m =>
+        {
+            Assert.Contains("Ana &lt;Prueba&gt;", m.Cuerpo);
+            Assert.DoesNotContain(cuenta, m.Cuerpo);
+            AssertParrafosSinAnidar(m.Cuerpo);
+        });
+    }
+
+    [Fact]
+    public async Task MailDeCargada_CuentaNoRegistrada_UsaLaCuentaWindows()
+    {
+        var cuenta = $@"TEST\u{Guid.NewGuid():N}";
+        var (servicio, mails) = CrearComo(cuenta, Roles.Admin);
+        var (obraId, plan, _) = await CrearPlanBalanceadoAsync(servicio);
+        string obra;
+        await using (var db = fx.CrearContexto())
+            obra = await db.Obras.Where(o => o.Id == obraId).Select(o => o.Nombre + " (" + o.NumeroLicitacion + ")").SingleAsync();
+
+        await servicio.MarcarCargadaAsync(plan.Id);
+
+        Assert.StartsWith($"<p>Se ha registrado la carga de la planificación de la obra <b>{obra}</b>, realizada por {cuenta}.</p>" +
+                          "<p>Ingresá al sistema para revisar la planificación y aprobarla o enviarla a revisión.</p>",
+            Assert.Single(mails.Enviados).Cuerpo);
+    }
+
+    [Fact]
+    public async Task MailDeRevision_MotivoYCorreccionesEnParrafosPropios_ConLosSaltosDeLinea()
+    {
+        var (servicio, mails) = Crear(Roles.Admin);
+        var (obraId, plan, _) = await CrearPlanBalanceadoAsync(servicio);
+        await servicio.MarcarCargadaAsync(plan.Id);
+
+        await servicio.EnviarARevisionAsync(plan.Id, "Faltan meses", "1. Mover <enero>\r\n2. Revisar febrero");
+
+        var (destinatarios, _, cuerpo) = mails.Enviados[1];
+        Assert.Contains("director@test.local", destinatarios);
+        // Antes iban adentro del párrafo del mensaje (<p> anidados) y en un solo renglón.
+        Assert.Contains("</p><p><b>Motivo:</b> Faltan meses</p>" +
+                        "<p><b>Correcciones:</b> 1. Mover &lt;enero&gt;<br>2. Revisar febrero</p>" +
+                        "<p>Realizá las correcciones correspondientes y volvé a marcar la planificación como Cargada.</p>", cuerpo);
+        Assert.Contains($"<a href=\"http://test/planificacion/{obraId}/editar\">Abrir la planificación</a>", cuerpo);
+        AssertParrafosSinAnidar(cuerpo);
+    }
+
+    /// <summary>
+    /// Los &lt;p&gt; del cuerpo abren y cierran sin anidarse: un &lt;p&gt; adentro de otro
+    /// es HTML inválido y el cliente de correo deja un párrafo vacío de más.
+    /// </summary>
+    private static void AssertParrafosSinAnidar(string html)
+    {
+        var abiertos = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(html, @"</?p\b[^>]*>"))
+        {
+            abiertos += m.Value.StartsWith("</") ? -1 : 1;
+            Assert.InRange(abiertos, 0, 1);
+        }
+        Assert.Equal(0, abiertos);
     }
 
     [Fact]

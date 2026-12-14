@@ -567,8 +567,8 @@ public class PlanificacionService(
         await NotificarAsync("Cargada", async () => await emailSender.EnviarAsync(
             await destinatarios.ConRolAsync(RolUsuario.Gerente),
             $"Planificación cargada — {obra}",
-            CuerpoMail($"{Quien()} marcó como <b>Cargada</b> la planificación de la obra <b>{HtmlEncode(obra)}</b>.",
-                       "Revisala para aprobarla o enviarla a revisión.", plan.ObraId)));
+            CuerpoMail($"Se ha registrado la carga de la planificación de la obra <b>{HtmlEncode(obra)}</b>, realizada por {await QuienAsync(db)}.",
+                       "Ingresá al sistema para revisar la planificación y aprobarla o enviarla a revisión.", plan.ObraId)));
     }
 
     /// <summary>Gerente devuelve el plan a revisión con un motivo. Mail al Director de la obra.</summary>
@@ -595,13 +595,13 @@ public class PlanificacionService(
         plan.TomadaConocimientoPor = null;
         await db.SaveChangesAsync();
 
-        var detalle = $"<p><b>Motivo:</b> {HtmlEncode(motivo)}</p>" +
-                      (string.IsNullOrWhiteSpace(correcciones) ? "" : $"<p><b>Correcciones:</b> {HtmlEncode(correcciones)}</p>");
+        var detalle = $"<p><b>Motivo:</b> {PlanMails.Texto(motivo)}</p>" +
+                      (string.IsNullOrWhiteSpace(correcciones) ? "" : $"<p><b>Correcciones:</b> {PlanMails.Texto(correcciones)}</p>");
         await NotificarAsync("EnRevisión", async () => await emailSender.EnviarAsync(
             await destinatarios.DirectorDeObraAsync(plan.ObraId),
             $"Planificación en revisión — {obra}",
-            CuerpoMail($"{Quien()} envió a <b>revisión</b> la planificación de la obra <b>{HtmlEncode(obra)}</b>.{detalle}",
-                       "Corregila y volvé a marcarla como Cargada.", plan.ObraId)));
+            CuerpoMail($"{await QuienAsync(db)} envió a <b>revisión</b> la planificación de la obra <b>{HtmlEncode(obra)}</b>.",
+                       "Realizá las correcciones correspondientes y volvé a marcar la planificación como Cargada.", plan.ObraId, detalle)));
     }
 
     /// <summary>Gerente aprueba el plan. Mail 3: a Presupuesto (toma de conocimiento).</summary>
@@ -622,8 +622,8 @@ public class PlanificacionService(
         await NotificarAsync("Aprobada", async () => await emailSender.EnviarAsync(
             await destinatarios.ConRolAsync(RolUsuario.Presupuesto),
             $"Planificación aprobada — {obra}",
-            CuerpoMail($"{Quien()} <b>aprobó</b> la planificación de la obra <b>{HtmlEncode(obra)}</b>.",
-                       "Tomá conocimiento del plan en el sistema: eso registra la versión del mes.", plan.ObraId)));
+            CuerpoMail($"{await QuienAsync(db)} <b>aprobó</b> la planificación de la obra <b>{HtmlEncode(obra)}</b>.",
+                       "Ingresá al sistema para tomar conocimiento de la planificación de la obra.", plan.ObraId)));
     }
 
     /// <summary>
@@ -734,13 +734,34 @@ public class PlanificacionService(
         }
     }
 
-    private string Quien() => HtmlEncode(currentUser.UserId ?? "Un usuario");
+    /// <summary>
+    /// Quién hizo la transición, ya escapado para el mail: el nombre cargado en /usuarios;
+    /// si la cuenta no está registrada o no tiene nombre, la cuenta Windows. Antes el mail
+    /// decía siempre «DOMINIO\usuario». Corre dentro de <see cref="NotificarAsync"/>: si la
+    /// consulta falla se pierde el mail, no la transición.
+    /// </summary>
+    private async Task<string> QuienAsync(AppDbContext db)
+    {
+        var cuenta = currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(cuenta)) return "Un usuario";
 
-    private string CuerpoMail(string mensaje, string indicacion, int obraId)
+        var nombre = await db.Usuarios.AsNoTracking()
+            .Where(u => u.WindowsUser == cuenta)
+            .Select(u => u.Nombre)
+            .FirstOrDefaultAsync();
+        return HtmlEncode(string.IsNullOrWhiteSpace(nombre) ? cuenta : nombre.Trim());
+    }
+
+    /// <summary>
+    /// Cuerpo de los mails de transición. <paramref name="detalle"/> son párrafos propios
+    /// (motivo y correcciones): van entre el mensaje y la indicación, no adentro del
+    /// párrafo del mensaje (quedaban &lt;p&gt; anidados y un párrafo vacío de más).
+    /// </summary>
+    private string CuerpoMail(string mensaje, string indicacion, int obraId, string? detalle = null)
     {
         var url = PlanMails.UrlPlan(correo.CurrentValue.BaseUrl, obraId);
         var acceso = url is null ? PlanMails.AccesoFallback : $"<p><a href=\"{url}\">Abrir la planificación</a></p>";
-        return $"<p>{mensaje}</p><p>{indicacion}</p>{acceso}{PlanMails.Footer}";
+        return $"<p>{mensaje}</p>{detalle}<p>{indicacion}</p>{acceso}{PlanMails.Footer}";
     }
 
     private static async Task<string> NombreObraAsync(AppDbContext db, int obraId) =>

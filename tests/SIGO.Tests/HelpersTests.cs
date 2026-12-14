@@ -46,6 +46,14 @@ public class HelpersTests
     }
 
     [Theory]
+    [InlineData("una línea", "una l&#237;nea")]
+    [InlineData("a\r\nb", "a<br>b")]
+    [InlineData("a\nb\rc", "a<br>b<br>c")]
+    [InlineData("<b>x</b> & y", "&lt;b&gt;x&lt;/b&gt; &amp; y")]
+    public void Texto_EscapaYConvierteLosSaltosDeLinea(string texto, string esperado) =>
+        Assert.Equal(esperado, PlanMails.Texto(texto));
+
+    [Theory]
     [InlineData(1.0, "1,00")]
     [InlineData(6.5, "6,50")]
     [InlineData(2.125, "2,125")]

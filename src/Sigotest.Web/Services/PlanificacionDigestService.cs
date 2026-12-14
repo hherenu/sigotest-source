@@ -3,7 +3,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using SIGO.Data;
 using SIGO.Models;
-using SIGO.Models.Enums;
 using SIGO.Services.Validaciones;
 using static System.Net.WebUtility;
 
@@ -11,8 +10,9 @@ namespace SIGO.Services;
 
 /// <summary>
 /// Mail 1 del circuito de Planificación: el día configurado (Correo:DiaDigest, default
-/// 10) de cada mes envía UN digest a cada director con la lista de sus obras y el
-/// estado del plan de cada una. Si la app estuvo apagada ese día, lo envía al arrancar
+/// 10) de cada mes envía UN digest a cada director con la lista de sus obras (sin el
+/// estado del plan: recién reiniciado por el rollover, era «Pendiente de carga» en casi
+/// todas y no aportaba nada). Si la app estuvo apagada ese día, lo envía al arrancar
 /// (catch-up dentro del mismo mes); el registro en DigestsPlanificacionEnviados evita
 /// re-envíos por reinicios. Sale recién con el rollover del mes registrado, porque
 /// informa el ciclo nuevo: si Correo:DiaRollover es posterior a DiaDigest, se demora
@@ -54,9 +54,10 @@ public class PlanificacionDigestService(
         if (await db.DigestsPlanificacionEnviados.AnyAsync(d => d.Anio == hoy.Year && d.Mes == hoy.Month, ct))
             return null; // el digest de este mes ya salió
 
-        // El digest informa el estado del ciclo nuevo: sale recién con el rollover del mes
-        // registrado. Con la app apagada los días del rollover y del digest, al arrancar
-        // corrían los dos a la vez y el mail mostraba los estados de antes del reinicio.
+        // El digest abre el ciclo nuevo: sale recién con el rollover del mes registrado.
+        // Con la app apagada los días del rollover y del digest, al arrancar corren los dos
+        // a la vez; si el mail saliera primero, un plan marcado Cargada enseguida volvía a
+        // Pendiente con el rollover.
         if (!await db.RolloversPlanificacionEjecutados.AnyAsync(r => r.Anio == hoy.Year && r.Mes == hoy.Month, ct))
             return null;
 
@@ -149,9 +150,7 @@ public class PlanificacionDigestService(
                 o.NumeroLicitacion,
                 EmailDirector = o.DirectorUsuario != null && o.DirectorUsuario.Activo
                     ? o.DirectorUsuario.Email : null,
-                o.CorreoDirectorObra,
-                Estado = db.Planificaciones.Where(p => p.ObraId == o.Id)
-                    .Select(p => (EstadoPlanificacion?)p.Estado).FirstOrDefault()
+                o.CorreoDirectorObra
             })
             .ToListAsync(ct);
 
@@ -164,7 +163,7 @@ public class PlanificacionDigestService(
             {
                 if (!porDirector.TryGetValue(correo, out var lista))
                     porDirector[correo] = lista = [];
-                lista.Add(new ObraDigest(o.Id, o.Nombre, o.NumeroLicitacion, o.Estado));
+                lista.Add(new ObraDigest(o.Id, o.Nombre, o.NumeroLicitacion));
             }
         }
 
@@ -206,25 +205,15 @@ public class PlanificacionDigestService(
             var link = PlanMails.UrlPlan(baseUrl, o.Id) is string url
                 ? $"<a href=\"{url}\">{nombre}</a>"
                 : nombre;
-            return $"<li>{link} — <b>{EstadoTexto(o.Estado)}</b></li>";
+            return $"<li>{link}</li>";
         }));
 
-        return "<p>Te pedimos que cargues o revises la planificación (curva de inversión prevista) de tus obras:</p>" +
+        return "<p>Les solicitamos que carguen o actualicen la planificación de inversión prevista correspondiente a las siguientes obras:</p>" +
                $"<ul>{filas}</ul>" +
-               "<p>Cuando termines, marcá cada plan como <b>Cargada</b> para que el Gerente de Obras lo controle.</p>" +
+               "<p>Una vez finalizado, deberán marcar cada planificación con el estado «Cargada», a fin de que la Gerencia de Obras pueda realizar su correspondiente revisión.</p>" +
                (string.IsNullOrWhiteSpace(baseUrl) ? PlanMails.AccesoFallback : "") +
                PlanMails.Footer;
     }
 
-    private static string EstadoTexto(EstadoPlanificacion? e) => e switch
-    {
-        null => "Sin iniciar",
-        EstadoPlanificacion.Pendiente => "Pendiente de carga",
-        EstadoPlanificacion.Cargada => "Cargada (en control del gerente)",
-        EstadoPlanificacion.EnRevision => "En revisión — requiere correcciones",
-        EstadoPlanificacion.Aprobada => "Aprobada",
-        _ => e.ToString()!
-    };
-
-    private sealed record ObraDigest(int Id, string Nombre, string Licitacion, EstadoPlanificacion? Estado);
+    private sealed record ObraDigest(int Id, string Nombre, string Licitacion);
 }
