@@ -12,10 +12,10 @@ using SIGO.Services;
 
 namespace SIGO.Tests;
 
-/// <summary>Usuario de prueba con los roles que se le pasen.</summary>
+/// <summary>Usuario de prueba con los roles que se le pasen (cuenta TEST\tester salvo que se indique otra).</summary>
 public sealed class FakeCurrentUser(params string[] roles) : ICurrentUser
 {
-    public string? UserId => @"TEST\tester";
+    public string? UserId { get; init; } = @"TEST\tester";
     public bool IsInRole(string rol) => roles.Contains(rol);
 }
 

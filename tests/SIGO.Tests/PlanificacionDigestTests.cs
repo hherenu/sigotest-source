@@ -113,26 +113,56 @@ public class PlanificacionDigestTests(LocalDbFixture fx) : IClassFixture<LocalDb
     }
 
     [Fact]
-    public async Task DespuesDelRollover_InformaLosEstadosDelCicloNuevo_YNoSeRepite()
+    public async Task SaleRecienDespuesDelRollover_YNoSeRepite()
     {
         var director = await CrearObraConPlanAsync(EstadoPlanificacion.Aprobada);
         var correo = new CorreoFalso();
         var hoy = new DateTime(2094, 2, 10);
 
         // Con la app apagada el 9 y el 10, al arrancar corren los dos: el digest espera al
-        // rollover y muestra el plan ya reiniciado, no el «Aprobada» del ciclo anterior.
+        // rollover (si saliera antes, lo que el director marcara Cargada volvía a Pendiente).
         Assert.Null(await DigestAsync(correo, hoy));
         Assert.NotNull(await RolloverAsync(hoy.AddDays(-1)));
         var enviados = await DigestAsync(correo, hoy);
 
         Assert.True(enviados >= 1);
-        var cuerpo = Assert.Single(correo.Enviados, m => m.Para == director).Cuerpo;
-        Assert.Contains("Pendiente de carga", cuerpo);
-        Assert.DoesNotContain("Aprobada", cuerpo);
+        Assert.Single(correo.Enviados, m => m.Para == director);
         Assert.True(await RegistradoAsync(hoy));
 
         Assert.Null(await DigestAsync(correo, hoy));
         Assert.Single(correo.Enviados, m => m.Para == director);
+    }
+
+    [Fact]
+    public async Task Cuerpo_ListaLasObrasConLink_SinElEstadoDelPlan()
+    {
+        var director = await CrearObraConPlanAsync(EstadoPlanificacion.Aprobada);
+        int obraId;
+        await using (var db = fx.CrearContexto())
+        {
+            var obra = await db.Obras.SingleAsync(o => o.CorreoDirectorObra == director);
+            obra.Nombre = "Obra <con> & signos";
+            await db.SaveChangesAsync();
+            obraId = obra.Id;
+        }
+        var correo = new CorreoFalso();
+        var hoy = new DateTime(2094, 7, 10);
+
+        Assert.NotNull(await RolloverAsync(hoy.AddDays(-1)));
+        await Ejecutar(async db =>
+            await PlanificacionDigestService.EjecutarAsync(db, correo, "http://sigo.test/", hoy, NullLogger.Instance));
+
+        var cuerpo = Assert.Single(correo.Enviados, m => m.Para == director).Cuerpo;
+        Assert.StartsWith("<p>Les solicitamos que carguen o actualicen la planificación de inversión prevista " +
+                          "correspondiente a las siguientes obras:</p><ul>", cuerpo);
+        Assert.Contains("</ul><p>Una vez finalizado, deberán marcar cada planificación con el estado «Cargada», " +
+                        "a fin de que la Gerencia de Obras pueda realizar su correspondiente revisión.</p>", cuerpo);
+        Assert.Contains($"<a href=\"http://sigo.test/planificacion/{obraId}/editar\">Obra &lt;con&gt; &amp; signos (LP DIG)</a>", cuerpo);
+        Assert.DoesNotContain("<con>", cuerpo);
+        // Sin estado: después del rollover era «Pendiente de carga» en casi todas las obras.
+        foreach (var estado in new[] { "Sin iniciar", "Pendiente de carga", "Aprobada", "en control del gerente", "requiere correcciones" })
+            Assert.DoesNotContain(estado, cuerpo);
+        Assert.DoesNotContain(PlanMails.AccesoFallback, cuerpo); // con BaseUrl va el link, no la indicación
     }
 
     [Fact]
