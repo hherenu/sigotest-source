@@ -1,3 +1,4 @@
+using SIGO.Models;
 using SIGO.Models.Enums;
 using SIGO.Models.ViewModels;
 
@@ -21,6 +22,23 @@ public class PlanificacionVMTests
 
     private static HashSet<(ConceptoPlanMonto Concepto, int? Anio, int? Mes)> Render(
         params (ConceptoPlanMonto, int?, int?)[] periodos) => [.. periodos];
+
+    [Fact]
+    public void ImportesPresupuesto_ElQueAplicaYSoloLasMonedasConImporte()
+    {
+        // Sin adjudicado aplica el oficial: pesos y euros, sin la moneda vacía.
+        var oficial = new PlanificacionVM { Presupuestos = new PresupuestosObra(1000m, null, 30m, null, null, null) };
+        Assert.Equal([(Moneda.Pesos, 1000m), (Moneda.EUR, 30m)], oficial.ImportesPresupuesto());
+        Assert.Equal("Presupuesto oficial", oficial.PresupuestoEtiqueta);
+
+        // Con adjudicado manda en todas las monedas: el euro del oficial no aparece.
+        var adjudicado = new PlanificacionVM { Presupuestos = new PresupuestosObra(1000m, null, 30m, 900m, 10m, null) };
+        Assert.Equal([(Moneda.Pesos, 900m), (Moneda.USD, 10m)], adjudicado.ImportesPresupuesto());
+        Assert.Equal("Presupuesto adjudicado", adjudicado.PresupuestoEtiqueta);
+
+        // Sin presupuesto: nada (la tarjeta dice «Sin cargar»).
+        Assert.Empty(new PlanificacionVM().ImportesPresupuesto());
+    }
 
     [Fact]
     public void CurvaFueraDeHorizonte_SumaSoloLosPeriodosNoRenderizados()
