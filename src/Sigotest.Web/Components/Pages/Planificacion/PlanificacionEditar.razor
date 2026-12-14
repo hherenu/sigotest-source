@@ -88,6 +88,18 @@ else
         </RadzenAlert>
     }
 
+    @* ── Datos de la obra que el plan usa y no edita: el mes de inicio y el de fin (primer
+       y último mes de la grilla) y el presupuesto que aplica (el autorizado de la Obra
+       Básica). En texto y no en cajas de solo lectura, que parecían editables: todo se
+       carga en la ficha de la obra. ── *@
+    <RadzenCard Variant="Variant.Outlined" class="rz-mb-3">
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="1.5rem" Wrap="FlexWrap.Wrap">
+            @DatoDeLaObra("Mes de inicio", MesDe(vm.FechaInicio), DetalleInicio())
+            @DatoDeLaObra("Mes de fin", MesDe(vm.FechaFin), DetalleFin())
+            @DatoDeLaObra(vm.PresupuestoEtiqueta, TextoPresupuesto(), "Autorizado de la Obra Básica (se carga en la ficha de la obra)")
+        </RadzenStack>
+    </RadzenCard>
+
     @* ── Circuito: en qué paso está el plan, qué falta y la acción del rol actual ──
        Antes era una fila de botones sueltos: no se veía el recorrido ni por qué el
        servicio iba a rechazar el pase a Cargada. *@
@@ -262,25 +274,19 @@ else
                             }
                             @* ── Autorizado y anticipo: valores únicos por bloque, fuera de la grilla ── *@
                             <RadzenRow Gap="0.75rem" RowGap="0.5rem" class="rz-mb-3">
-                                @foreach (var m in vm.Monedas)
+                                @* La Obra Básica no carga Monto Autorizado: su autorizado es el presupuesto de
+                                   la obra (adjudicado, si no oficial), que se muestra en la tarjeta de datos de
+                                   la obra. Antes iba acá en cajas de solo lectura que parecían editables. *@
+                                @if (bloque.Tipo != TipoAutorizante.Basica)
                                 {
-                                    <RadzenColumn Size="6" SizeMD="4" SizeLG="2" @key="@($"aut-{m}")">
-                                        @if (bloque.Tipo == TipoAutorizante.Basica)
-                                        {
-                                            @* La Obra Básica no carga Monto Autorizado: su autorizado es el presupuesto
-                                               de la obra (adjudicado, si no oficial) por moneda. Solo lectura: se edita
-                                               en la ficha de la obra. *@
-                                            <RadzenFormField Text="@($"{vm.PresupuestoEtiqueta} · {Fmt.Simbolo(m)}")" title="Se carga en la ficha de la obra" Variant="Variant.Outlined" Style="width:100%">
-                                                <RadzenTextBox Value="@Fmt.Pesos(vm.PresupuestoReferencia(m))" ReadOnly="true" style="width:100%" />
-                                            </RadzenFormField>
-                                        }
-                                        else
-                                        {
+                                    @foreach (var m in vm.Monedas)
+                                    {
+                                        <RadzenColumn Size="6" SizeMD="4" SizeLG="2" @key="@($"aut-{m}")">
                                             <RadzenFormField Text="@($"Autorizado · {Fmt.Simbolo(m)}")" title="Monto autorizado del bloque en esta moneda" Variant="Variant.Outlined" Style="width:100%">
                                                 @Celda(id, ConceptoPlanMonto.MontoAutorizado, null, null, m)
                                             </RadzenFormField>
-                                        }
-                                    </RadzenColumn>
+                                        </RadzenColumn>
+                                    }
                                 }
                                 @foreach (var m in vm.Monedas)
                                 {
@@ -823,6 +829,37 @@ else
             Change="@((decimal? nv) => { celdas[key] = nv; if (!TieneImporteAnticipo(autId)) anticipoFecha[autId] = null; })"
             Step="0.01" ShowUpDown="false" style="width:100%" Disabled="@(!puedeEditar)"
             aria-label="@EtiquetaCelda(autId, ConceptoPlanMonto.AnticipoFinanciero, null, null, mon)" />;
+    }
+
+    // ── Tarjeta de datos de la obra (solo lectura) ─────────────────────────────────
+
+    /// <summary>Un dato de la tarjeta: el título, el valor y debajo de dónde sale.</summary>
+    private RenderFragment DatoDeLaObra(string titulo, string valor, string detalle) =>
+        @<div>
+            <RadzenText TextStyle="TextStyle.Caption" class="app-muted rz-mb-0">@titulo</RadzenText>
+            <RadzenText TextStyle="TextStyle.Body1" class="app-destacado rz-mb-0">@valor</RadzenText>
+            <RadzenText TextStyle="TextStyle.Caption" class="app-muted rz-mb-0">@detalle</RadzenText>
+        </div>;
+
+    private static string MesDe(DateTime? fecha) =>
+        fecha is DateTime f ? $"{Fmt.MesNombre(f.Month)} {f.Year}" : "Sin fecha";
+
+    private string DetalleInicio() => vm!.FechaInicio is DateTime d
+        ? $"{vm.FechaInicioOrigen} del {d:dd/MM/yyyy}"
+        : "Sin acta de inicio ni fecha de contrato: la grilla arranca en el mes actual";
+
+    // La fecha ya es la vigente; la cantidad, con la misma frase que la ficha de la obra.
+    private string DetalleFin() => vm!.FechaFin is DateTime d
+        ? $"Fin de contrato del {d:dd/MM/yyyy}"
+          + (vm.CantidadProrrogas > 0 ? $" (con {vm.CantidadProrrogas} prórroga{(vm.CantidadProrrogas == 1 ? "" : "s")})" : "")
+        : "Sin fecha final de contrato: la grilla llega hasta 12 meses después del inicio";
+
+    private string TextoPresupuesto()
+    {
+        var importes = vm!.ImportesPresupuesto();
+        return importes.Count == 0
+            ? "Sin cargar"
+            : string.Join(" · ", importes.Select(i => $"{Fmt.Simbolo(i.Moneda)} {Fmt.Pesos(i.Importe)}"));
     }
 
     // ── Grilla por bloque (RadzenDataGrid) ─────────────────────────────────────────

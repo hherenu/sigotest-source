@@ -36,6 +36,23 @@ public class PlanificacionVM
     public string? InicioEtiqueta { get; set; }
 
     /// <summary>
+    /// Fechas de la obra para la tarjeta de plazo de la página: la de inicio (la misma de
+    /// la que sale <see cref="Inicio"/>; <see cref="FechaInicioOrigen"/> dice si es el acta
+    /// de inicio o la fecha de contrato) y el fin de contrato vigente. Null si la obra no
+    /// la tiene: ahí la grilla arranca en el mes actual o llega hasta 12 meses después del
+    /// inicio (ver PlanificacionService.PeriodosDe).
+    /// </summary>
+    public DateTime? FechaInicio { get; set; }
+    public string? FechaInicioOrigen { get; set; }
+    public DateTime? FechaFin { get; set; }
+
+    /// <summary>
+    /// Prórrogas de plazo de la obra. <see cref="FechaFin"/> ya es el fin vigente (la nueva
+    /// fecha de la última prórroga): la cantidad solo se informa junto a ella.
+    /// </summary>
+    public int CantidadProrrogas { get; set; }
+
+    /// <summary>
     /// Autorizado de la Obra Básica en la moneda: el presupuesto que aplica (regla única
     /// en <see cref="PresupuestosObra"/>). También es la base del tope del 50% de adicionales/BED.
     /// </summary>
@@ -43,6 +60,13 @@ public class PlanificacionVM
 
     /// <summary>"Presupuesto adjudicado" u "oficial", según cuál aplique.</summary>
     public string PresupuestoEtiqueta => Presupuestos.Etiqueta;
+
+    /// <summary>
+    /// Importes del presupuesto que aplica (<see cref="PresupuestoEtiqueta"/>) en las monedas
+    /// de la grilla que lo tienen cargado: lo que muestra la tarjeta de datos de la obra.
+    /// </summary>
+    public List<(Moneda Moneda, decimal Importe)> ImportesPresupuesto() =>
+        [.. Monedas.Select(m => (m, PresupuestoReferencia(m))).Where(x => x.Item2 != 0)];
 
     /// <summary>Token de concurrencia de la sesión de edición (viaja a GuardarGrillaAsync).</summary>
     public byte[] RowVersion { get; set; } = [];

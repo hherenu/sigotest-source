@@ -138,6 +138,76 @@ public class PlanificacionServiceTests(LocalDbFixture fx) : IClassFixture<LocalD
         Assert.Equal(id, (await lector.BuildVmAsync(obraId)).PlanificacionId);
     }
 
+    [Theory]
+    [InlineData(true, true, true, "Acta de inicio")]
+    [InlineData(false, true, true, "Fecha de contrato")]
+    [InlineData(false, false, true, null)]
+    [InlineData(true, false, false, "Acta de inicio")]
+    public async Task BuildVm_TarjetaDePlazo_FechasDeInicioYFinDeLaObra(bool conActa, bool conContrato, bool conFin, string? origen)
+    {
+        // La tarjeta muestra las fechas de las que salen el primer y el último mes de la
+        // grilla: el acta de inicio (si no, el contrato) y el fin de contrato vigente.
+        DateTime? acta = conActa ? new DateTime(2030, 3, 15) : null;
+        DateTime? contrato = conContrato ? new DateTime(2030, 2, 10) : null;
+        DateTime? fin = conFin ? new DateTime(2031, 6, 30) : null;
+        int obraId;
+        await using (var db = fx.CrearContexto())
+        {
+            var obra = new Obra
+            {
+                Nombre = $"Obra plan {Guid.NewGuid():N}", NumeroLicitacion = "LP PLAN",
+                FechaContrato = contrato, FechaActaInicio = acta, FechaFinalContrato = fin
+            };
+            db.Obras.Add(obra);
+            await db.SaveChangesAsync();
+            obraId = obra.Id;
+        }
+        var (servicio, _) = Crear(Roles.Gerente);
+
+        var vm = await servicio.BuildVmAsync(obraId);
+
+        var inicio = acta ?? contrato;
+        Assert.Equal(inicio, vm.FechaInicio);
+        Assert.Equal(origen, vm.FechaInicioOrigen);
+        Assert.Equal(fin, vm.FechaFin);
+        // El mes de inicio es el primero de la grilla y el de la regla del anticipo...
+        if (inicio is DateTime i)
+        {
+            Assert.Equal(new PeriodoVM(i.Year, i.Month), vm.Inicio);
+            Assert.Equal(new PeriodoVM(i.Year, i.Month), vm.Periodos.First());
+        }
+        else
+            Assert.Null(vm.Inicio);
+        // ...y el de fin, el último mes de la grilla.
+        if (fin is DateTime f)
+            Assert.Equal(new PeriodoVM(f.Year, f.Month), vm.Periodos.Last(p => !p.EsAnual));
+        Assert.Equal(0, vm.CantidadProrrogas);
+    }
+
+    [Fact]
+    public async Task BuildVm_TarjetaDePlazo_FinVigenteConProrrogas()
+    {
+        // CrearObraAsync deja el fin de contrato en dic/2030; dos prórrogas lo llevan a jun/2031.
+        var obraId = await CrearObraAsync();
+        var obras = new ObraService(new TestDbFactory(fx.Options), new FakeCurrentUser(Roles.Admin));
+        await obras.AgregarProrrogaAsync(new NuevaProrrogaVM { ObraId = obraId, FechaFinNueva = new DateTime(2031, 3, 31) });
+        await obras.AgregarProrrogaAsync(new NuevaProrrogaVM { ObraId = obraId, FechaFinNueva = new DateTime(2031, 6, 30) });
+        var (servicio, _) = Crear(Roles.Gerente);
+
+        var vm = await servicio.BuildVmAsync(obraId);
+
+        Assert.Equal(new DateTime(2031, 6, 30), vm.FechaFin);
+        Assert.Equal(2, vm.CantidadProrrogas);
+        Assert.Equal(new PeriodoVM(2031, 6), vm.Periodos.Last(p => !p.EsAnual));
+
+        // Eliminar la última devuelve el fin anterior y la cuenta baja.
+        var ultima = (await obras.ObtenerDetalleAsync(obraId))!.Prorrogas.MaxBy(p => p.Numero)!;
+        Assert.True(await obras.EliminarProrrogaAsync(ultima.Id));
+        var sinUltima = await servicio.BuildVmAsync(obraId);
+        Assert.Equal(new DateTime(2031, 3, 31), sinUltima.FechaFin);
+        Assert.Equal(1, sinUltima.CantidadProrrogas);
+    }
+
     [Fact]
     public async Task AgregarAutorizante_BasicaUnicaYAdicionalesAutonumeran()
     {

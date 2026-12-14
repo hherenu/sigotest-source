@@ -132,6 +132,14 @@ public class PlanificacionService(
             Presupuestos = obra.Presupuestos,
             InicioEtiqueta = etiquetaInicio,
             Inicio = etiquetaInicio is null ? null : new PeriodoVM(inicio.Year, inicio.Month),
+            // Tarjeta de plazo: mismas fechas de las que salen el primer y el último mes de
+            // la grilla (InicioHorizonte y PeriodosDe).
+            FechaInicio = obra.FechaActaInicio ?? obra.FechaContrato,
+            FechaInicioOrigen = obra.FechaActaInicio is not null ? "Acta de inicio"
+                : obra.FechaContrato is not null ? "Fecha de contrato"
+                : null,
+            FechaFin = obra.FechaFinalContrato,
+            CantidadProrrogas = await db.ProrrogasObra.CountAsync(p => p.ObraId == obraId),
             RowVersion = plan?.RowVersion ?? [],
             Periodos = PeriodosDe(obra)
         };
