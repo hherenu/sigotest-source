@@ -15,6 +15,13 @@ public static class Roles
 
     /// <summary>Módulo de obras, certificaciones y redeterminaciones.</summary>
     public const string Certificaciones = $"{Admin},{CCyR}";
+    /// <summary>
+    /// Ver la ficha de las obras y gestionar sus prórrogas (agregar, modificar, eliminar).
+    /// El Director entra al módulo solo para eso y solo a las obras que tiene asignadas: el
+    /// ABM de obras, el Excel y las secciones de la obra (estructuras, certificados,
+    /// ponderación) siguen siendo de <see cref="Certificaciones"/>.
+    /// </summary>
+    public const string Obras = $"{Certificaciones},{Director}";
     /// <summary>Módulo de planificación (los tres actores del circuito).</summary>
     public const string Planificacion = $"{Admin},{Director},{Gerente},{Presupuesto}";
     /// <summary>

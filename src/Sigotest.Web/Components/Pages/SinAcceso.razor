@@ -29,6 +29,9 @@
                     {
                         <RadzenButton Text="Calcular" Icon="calculate" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Variant="Variant.Flat"
                                       Click="@(() => Nav.NavigateTo("redeterminacion/calcular"))" />
+                    }
+                    @if (esObras)
+                    {
                         <RadzenButton Text="Obras" Icon="apartment" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Variant="Variant.Flat"
                                       Click="@(() => Nav.NavigateTo("obras"))" />
                     }
@@ -52,10 +55,10 @@
     [CascadingParameter] private Task<AuthenticationState>? AuthState { get; set; }
 
     private string? nombre;
-    private bool esCertificaciones, esPlanificacion, esAdmin;
+    private bool esCertificaciones, esObras, esPlanificacion, esAdmin;
     // Incluye Admin: un usuario solo-Admin tiene rol (vería el botón Usuarios);
     // sin esto se le mostraba el mensaje de "sin roles asignados", que es falso.
-    private bool tieneAlgunRol => esCertificaciones || esPlanificacion || esAdmin;
+    private bool tieneAlgunRol => esObras || esPlanificacion || esAdmin;
 
     protected override async Task OnInitializedAsync()
     {
@@ -63,6 +66,7 @@
         var user = (await AuthState).User;
         nombre = user.Identity?.Name;
         esCertificaciones = Roles.TieneAlguno(user.IsInRole, Roles.Certificaciones);
+        esObras = Roles.TieneAlguno(user.IsInRole, Roles.Obras);
         esPlanificacion = Roles.TieneAlguno(user.IsInRole, Roles.Planificacion);
         esAdmin = user.IsInRole(Roles.Admin);
     }

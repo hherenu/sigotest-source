@@ -17,14 +17,36 @@ public class ObraService(IDbContextFactory<AppDbContext> dbFactory, ICurrentUser
     private void ExigirRol(string accion) => Roles.Exigir(currentUser.IsInRole, Roles.Certificaciones, accion);
 
     /// <summary>
+    /// true salvo para los roles de Certificaciones: el usuario (un Director) solo ve las obras
+    /// que tiene asignadas, y de ellas la ficha y las prórrogas (ver <see cref="Roles.Obras"/>).
+    /// </summary>
+    private bool SoloAsignadas => !Roles.TieneAlguno(currentUser.IsInRole, Roles.Certificaciones);
+
+    /// <summary>Las obras que el usuario actual puede ver.</summary>
+    private IQueryable<Obra> Visibles(IQueryable<Obra> obras)
+    {
+        if (!SoloAsignadas) return obras;
+        var wu = currentUser.UserId;
+        return obras.Where(o => o.DirectorUsuario != null && o.DirectorUsuario.WindowsUser == wu);
+    }
+
+    /// <summary>A un Director solo lo deja operar las prórrogas de las obras que tiene asignadas.</summary>
+    private async Task ExigirObraVisibleAsync(AppDbContext db, int obraId)
+    {
+        if (!await Visibles(db.Obras).AnyAsync(o => o.Id == obraId))
+            throw new InvalidOperationException("Esta obra no está asignada a tu usuario como director.");
+    }
+
+    /// <summary>
     /// Obras para la grilla, ordenadas por nombre. Proyección directa a VM (solo las
     /// columnas que la grilla muestra) + conteo de tablas de ponderación; el RowVersion
-    /// viaja para que la eliminación use el token que la página vio.
+    /// viaja para que la eliminación use el token que la página vio. Un Director recibe solo
+    /// las que tiene asignadas.
     /// </summary>
     public async Task<List<ObraVM>> ListarAsync()
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        return await db.Obras.AsNoTracking()
+        return await Visibles(db.Obras.AsNoTracking())
             .OrderBy(o => o.Nombre)
             .Select(o => new ObraVM
             {
@@ -75,24 +97,28 @@ public class ObraService(IDbContextFactory<AppDbContext> dbFactory, ICurrentUser
     /// <summary>
     /// Obra con los resúmenes que muestra el detalle: estructuras (por fecha de
     /// creación) y tablas de ponderación con sus ítems (por número). Null si no existe.
+    /// A un Director le devuelve solo la ficha y las prórrogas (estructuras y tablas van
+    /// vacías, sin consultarlas), y null si la obra no es suya.
     /// </summary>
     public async Task<ObraDetalleVM?> ObtenerDetalleAsync(int id)
     {
         await using var db = await dbFactory.CreateDbContextAsync();
-        var obra = await db.Obras.AsNoTracking()
-            .Include(o => o.TablasPonderacion)
-                .ThenInclude(t => t.Items)
-            .Include(o => o.EstructurasCostos)
+        IQueryable<Obra> query = Visibles(db.Obras.AsNoTracking())
             .Include(o => o.Prorrogas)
-            .Include(o => o.DirectorUsuario)
-            .FirstOrDefaultAsync(o => o.Id == id);
+            .Include(o => o.DirectorUsuario);
+        if (!SoloAsignadas)
+            query = query
+                .Include(o => o.TablasPonderacion)
+                    .ThenInclude(t => t.Items)
+                .Include(o => o.EstructurasCostos);
+        var obra = await query.FirstOrDefaultAsync(o => o.Id == id);
         if (obra is null) return null;
 
         var vm = Mapear(obra, new ObraDetalleVM());
         vm.Prorrogas = obra.Prorrogas
             .OrderBy(p => p.Numero)
             .Select(p => new ProrrogaObraVM(p.Id, p.Numero, p.FechaFinAnterior, p.FechaFinNueva,
-                p.FechaActo, p.IFActo, p.Observaciones))
+                p.FechaActo, p.IFActo, p.Observaciones, p.RowVersion))
             .ToList();
         vm.TieneProrrogas = vm.Prorrogas.Count > 0;
         vm.EstructurasCostos = obra.EstructurasCostos
@@ -226,15 +252,17 @@ public class ObraService(IDbContextFactory<AppDbContext> dbFactory, ICurrentUser
     /// Registra una prórroga: correlativo Max+1, parte del fin de contrato vigente y lo
     /// reemplaza por la fecha nueva. Prórroga y fecha de la obra se confirman en un único
     /// SaveChanges (el rowversion de la obra cambia: una edición concurrente de la ficha
-    /// termina en conflicto, que es lo que corresponde).
+    /// termina en conflicto, que es lo que corresponde). Un Director solo puede hacerlo en
+    /// las obras que tiene asignadas.
     /// </summary>
     public async Task AgregarProrrogaAsync(NuevaProrrogaVM vm)
     {
-        ExigirRol("registrar una prórroga");
+        Roles.Exigir(currentUser.IsInRole, Roles.Obras, "registrar una prórroga");
         await using var db = await dbFactory.CreateDbContextAsync();
 
         var obra = await db.Obras.Include(o => o.Prorrogas)
             .FirstOrThrowAsync(o => o.Id == vm.ObraId, "Obra no encontrada.");
+        await ExigirObraVisibleAsync(db, obra.Id);
 
         Validacion.Exigir(ObraValidator.AgregarProrroga(obra.FechaFinalContrato, vm.FechaFinNueva));
 
@@ -244,36 +272,78 @@ public class ObraService(IDbContextFactory<AppDbContext> dbFactory, ICurrentUser
             FechaFinAnterior = obra.FechaFinalContrato!.Value,
             FechaFinNueva = vm.FechaFinNueva!.Value.Date,
             FechaActo = vm.FechaActo?.Date,
-            IFActo = string.IsNullOrWhiteSpace(vm.IFActo) ? null : vm.IFActo.Trim(),
-            Observaciones = string.IsNullOrWhiteSpace(vm.Observaciones) ? null : vm.Observaciones.Trim()
+            IFActo = Recortar(vm.IFActo),
+            Observaciones = Recortar(vm.Observaciones)
         });
         obra.FechaFinalContrato = vm.FechaFinNueva.Value.Date;
         await db.SaveChangesAsync();
     }
 
     /// <summary>
-    /// Elimina la última prórroga de la obra y restaura la fecha de fin anterior. false
-    /// si ya no existía (patrón "ya eliminado por otro usuario").
+    /// Modifica una prórroga con el token de la fila que vio la página. Si cambia la fecha
+    /// (solo en la última) se actualiza también el fin vigente de la obra en el mismo
+    /// SaveChanges: si mientras tanto alguien agregó otra, el rowversion de la obra lo
+    /// detecta y termina en conflicto.
     /// </summary>
-    public async Task<bool> EliminarProrrogaAsync(int prorrogaId)
+    public async Task ModificarProrrogaAsync(EditarProrrogaVM vm)
     {
-        ExigirRol("eliminar una prórroga");
+        Roles.Exigir(currentUser.IsInRole, Roles.Obras, "modificar una prórroga");
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var prorroga = await db.ProrrogasObra.Include(p => p.Obra)
+            .FirstOrThrowAsync(p => p.Id == vm.Id, "La prórroga ya no existe: otro usuario la eliminó. Recargá la página.");
+        await ExigirObraVisibleAsync(db, prorroga.ObraId);
+
+        var hayPosterior = await HayPosteriorAsync(db, prorroga);
+        Validacion.Exigir(ObraValidator.ModificarProrroga(prorroga.Numero, prorroga.FechaFinAnterior,
+            prorroga.FechaFinNueva, vm.FechaFinNueva, hayPosterior));
+
+        var fechaNueva = vm.FechaFinNueva!.Value.Date;
+        if (fechaNueva != prorroga.FechaFinNueva.Date)
+        {
+            prorroga.FechaFinNueva = fechaNueva;
+            prorroga.Obra.FechaFinalContrato = fechaNueva;
+        }
+        prorroga.FechaActo = vm.FechaActo?.Date;
+        prorroga.IFActo = Recortar(vm.IFActo);
+        prorroga.Observaciones = Recortar(vm.Observaciones);
+        db.AplicarTokenSesion(prorroga, vm.RowVersion, p => p.Observaciones);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Elimina la última prórroga de la obra y restaura la fecha de fin anterior. false
+    /// si ya no existía (patrón "ya eliminado por otro usuario"). El token de la fila que vio
+    /// la página viaja al DELETE: si otro usuario la modificó, termina en conflicto. Un
+    /// Director, solo en las obras que tiene asignadas.
+    /// </summary>
+    public async Task<bool> EliminarProrrogaAsync(int prorrogaId, byte[] rowVersion)
+    {
+        Roles.Exigir(currentUser.IsInRole, Roles.Obras, "eliminar una prórroga");
         await using var db = await dbFactory.CreateDbContextAsync();
 
         var prorroga = await db.ProrrogasObra.Include(p => p.Obra)
             .FirstOrDefaultAsync(p => p.Id == prorrogaId);
         if (prorroga is null) return false;
+        await ExigirObraVisibleAsync(db, prorroga.ObraId);
 
-        var hayPosterior = await db.ProrrogasObra.AnyAsync(p => p.ObraId == prorroga.ObraId && p.Numero > prorroga.Numero);
+        var hayPosterior = await HayPosteriorAsync(db, prorroga);
         Validacion.Exigir(ObraValidator.EliminarProrroga(prorroga.Numero, hayPosterior));
 
         prorroga.Obra.FechaFinalContrato = prorroga.FechaFinAnterior;
+        db.Entry(prorroga).Property(p => p.RowVersion).OriginalValue = rowVersion;
         db.ProrrogasObra.Remove(prorroga);
         await db.SaveChangesAsync();
         return true;
     }
 
     // ── helpers ──────────────────────────────────────────────────────────────────
+
+    /// <summary>true si la obra tiene prórrogas posteriores a esta (parten de su fecha).</summary>
+    private static Task<bool> HayPosteriorAsync(AppDbContext db, ProrrogaObra prorroga) =>
+        db.ProrrogasObra.AnyAsync(p => p.ObraId == prorroga.ObraId && p.Numero > prorroga.Numero);
+
+    /// <summary>Texto opcional: sin espacios en los extremos, y vacío = null.</summary>
+    private static string? Recortar(string? texto) => string.IsNullOrWhiteSpace(texto) ? null : texto.Trim();
 
     /// <summary>Entidad → VM (todos los campos del formulario/detalle + Id y RowVersion).</summary>
     private static T Mapear<T>(Obra o, T vm) where T : ObraVM

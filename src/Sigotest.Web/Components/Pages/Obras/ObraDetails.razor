@@ -1,10 +1,11 @@
 @page "/obras/{Id:int}"
-@attribute [Authorize(Roles = Roles.Certificaciones)]
+@attribute [Authorize(Roles = Roles.Obras)]
 @inject ObraService ObraService
 @inject NavigationManager Nav
 @inject DialogService DialogService
 @inject NotificationService Notifications
 @inject RetornoObra Retorno
+@inject ICurrentUser CurrentUser
 
 <PageTitle>@(obra?.Nombre ?? "Obra")</PageTitle>
 
@@ -24,8 +25,11 @@ else
         <Acciones>
             @* Sin el botón a Estructuras: duplicaba el "Ver / Gestionar" de la sección
                homónima de abajo y era el tercer botón verde de la cabecera. *@
-            <RadzenButton Text="Editar" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Variant="Variant.Flat"
-                          Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/editar"))" />
+            @if (accesoCompleto)
+            {
+                <RadzenButton Text="Editar" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Variant="Variant.Flat"
+                              Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/editar"))" />
+            }
             <RadzenButton Text="Volver a Obras" Icon="arrow_back" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light" Variant="Variant.Flat"
                           Click="@(() => Nav.NavigateTo("obras"))" />
         </Acciones>
@@ -116,12 +120,16 @@ else
                             <RadzenDataGridColumn TItem="ProrrogaObraVM" Property="FechaActo" Title="Fecha del acto" Width="@AnchoColumna.Fecha" FormatString="{0:dd/MM/yyyy}" />
                             <RadzenDataGridColumn TItem="ProrrogaObraVM" Property="IFActo" Title="IF" Width="180px" />
                             <RadzenDataGridColumn TItem="ProrrogaObraVM" Property="Observaciones" Title="Observaciones" />
-                            <RadzenDataGridColumn TItem="ProrrogaObraVM" Title="" Width="@AnchoColumna.Acciones(1)" Sortable="false" Filterable="false" TextAlign="TextAlign.Center">
+                            <RadzenDataGridColumn TItem="ProrrogaObraVM" Title="" Width="@AnchoColumna.Acciones(2)" Sortable="false" Filterable="false" TextAlign="TextAlign.Center">
                                 <Template Context="p">
                                     @* Ícono solo, como las filas del listado de obras. Habilitado en todas: si
                                        no es la última, el servicio rechaza y el clic notifica el motivo
                                        (convención: regla de negocio ≠ Disabled). *@
-                                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.Center">
+                                    <RadzenStack Orientation="Orientation.Horizontal" Gap="0.25rem" JustifyContent="JustifyContent.Center">
+                                        <RadzenButton Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary" Variant="Variant.Text"
+                                                      Disabled="@procesando" title="Editar"
+                                                      aria-label="@($"Editar prórroga N°{p.Numero}")"
+                                                      Click="@(() => EditarProrrogaAsync(p))" />
                                         <RadzenButton Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger" Variant="Variant.Text"
                                                       Disabled="@procesando" title="Eliminar (solo la última prórroga)"
                                                       aria-label="@($"Eliminar prórroga N°{p.Numero}")"
@@ -135,98 +143,103 @@ else
             </RadzenCard>
         </RadzenColumn>
 
-        @* ── Estructuras de Costos ── *@
-        <RadzenColumn Size="12">
-            <RadzenCard Variant="Variant.Outlined">
-                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
-                             AlignItems="AlignItems.Center" class="rz-mb-3">
-                    <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H2" class="rz-mb-0">Estructuras de Costos</RadzenText>
-                    @* Navegación de sección: Light/Flat (el verde quedaba con el mismo peso
-                       que las acciones reales y la página tenía 5 botones verdes). *@
-                    <RadzenButton Text="Ver / Gestionar" Icon="account_tree" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
-                                  Variant="Variant.Flat" Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/estructuras"))" />
-                </RadzenStack>
-                @if (!obra.EstructurasCostos.Any())
-                {
-                    <RadzenText TextStyle="TextStyle.Body2" class="app-muted rz-mb-0">Sin estructuras cargadas.</RadzenText>
-                }
-                else
-                {
-                    <ul class="rz-mb-0" style="padding-left:1rem;">
-                        @foreach (var est in obra.EstructurasCostos)
-                        {
-                            <li>
-                                <a href="estructuras/@est.Id">@est.Nombre</a>
-                                <span class="app-muted"> (@est.FechaCreacion.ToString("dd/MM/yyyy"))</span>
-                            </li>
-                        }
-                    </ul>
-                }
-            </RadzenCard>
-        </RadzenColumn>
-
-        @* ── Certificados ── *@
-        <RadzenColumn Size="12">
-            <RadzenCard Variant="Variant.Outlined">
-                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
-                             AlignItems="AlignItems.Center" class="rz-mb-3">
-                    <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H2" class="rz-mb-0">Certificados de Avance</RadzenText>
-                    <RadzenButton Text="Ver / Gestionar" Icon="receipt_long" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
-                                  Variant="Variant.Flat" Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/certificados"))" />
-                </RadzenStack>
-                <RadzenText TextStyle="TextStyle.Body2" class="app-muted rz-mb-0">
-                    Accedé al historial de certificados y cargá la ejecución mensual.
-                </RadzenText>
-            </RadzenCard>
-        </RadzenColumn>
-
-        @* ── Tablas de Ponderación ── *@
-        @if (!obra.TablasPonderacion.Any())
+        @* Las secciones de la obra son del módulo Certificaciones: un Director ve solo la
+           ficha y las prórrogas (el servicio tampoco le devuelve estructuras ni tablas). *@
+        @if (accesoCompleto)
         {
+            @* ── Estructuras de Costos ── *@
             <RadzenColumn Size="12">
                 <RadzenCard Variant="Variant.Outlined">
                     <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
                                  AlignItems="AlignItems.Center" class="rz-mb-3">
-                        <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H2" class="rz-mb-0">Tabla de Ponderación</RadzenText>
-                        <RadzenButton Text="Crear tabla" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
-                                      Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/ponderacion"))" />
+                        <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H2" class="rz-mb-0">Estructuras de Costos</RadzenText>
+                        @* Navegación de sección: Light/Flat (el verde quedaba con el mismo peso
+                           que las acciones reales y la página tenía 5 botones verdes). *@
+                        <RadzenButton Text="Ver / Gestionar" Icon="account_tree" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                      Variant="Variant.Flat" Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/estructuras"))" />
+                    </RadzenStack>
+                    @if (!obra.EstructurasCostos.Any())
+                    {
+                        <RadzenText TextStyle="TextStyle.Body2" class="app-muted rz-mb-0">Sin estructuras cargadas.</RadzenText>
+                    }
+                    else
+                    {
+                        <ul class="rz-mb-0" style="padding-left:1rem;">
+                            @foreach (var est in obra.EstructurasCostos)
+                            {
+                                <li>
+                                    <a href="estructuras/@est.Id">@est.Nombre</a>
+                                    <span class="app-muted"> (@est.FechaCreacion.ToString("dd/MM/yyyy"))</span>
+                                </li>
+                            }
+                        </ul>
+                    }
+                </RadzenCard>
+            </RadzenColumn>
+
+            @* ── Certificados ── *@
+            <RadzenColumn Size="12">
+                <RadzenCard Variant="Variant.Outlined">
+                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                 AlignItems="AlignItems.Center" class="rz-mb-3">
+                        <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H2" class="rz-mb-0">Certificados de Avance</RadzenText>
+                        <RadzenButton Text="Ver / Gestionar" Icon="receipt_long" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                      Variant="Variant.Flat" Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/certificados"))" />
                     </RadzenStack>
                     <RadzenText TextStyle="TextStyle.Body2" class="app-muted rz-mb-0">
-                        Sin tabla de ponderación: la obra no puede calcular redeterminaciones hasta cargarla.
+                        Accedé al historial de certificados y cargá la ejecución mensual.
                     </RadzenText>
                 </RadzenCard>
             </RadzenColumn>
-        }
-        @foreach (var tabla in obra.TablasPonderacion)
-        {
-            <RadzenColumn Size="12">
-                <RadzenCard Variant="Variant.Outlined">
-                    <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
-                                 AlignItems="AlignItems.Center" class="rz-mb-3">
-                        <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H2" class="rz-mb-0">Tabla de Ponderación: @tabla.Nombre</RadzenText>
-                        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
-                            <RadzenButton Text="Editar Tabla" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
-                                          Variant="Variant.Flat" Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/ponderacion"))" />
-                            <RadzenButton Text="Calcular Redeterminación" Icon="calculate" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
-                                          Click="@(() => Nav.NavigateTo($"redeterminacion/calcular?obraId={obra.Id}"))" />
+
+            @* ── Tablas de Ponderación ── *@
+            if (!obra.TablasPonderacion.Any())
+            {
+                <RadzenColumn Size="12">
+                    <RadzenCard Variant="Variant.Outlined">
+                        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                     AlignItems="AlignItems.Center" class="rz-mb-3">
+                            <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H2" class="rz-mb-0">Tabla de Ponderación</RadzenText>
+                            <RadzenButton Text="Crear tabla" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
+                                          Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/ponderacion"))" />
                         </RadzenStack>
-                    </RadzenStack>
-                    <RadzenDataGrid Data="@tabla.Items" TItem="ItemPonderacionObraVM"
-                                    Density="Density.Compact" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
-                                    FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" AllowSorting="true" AllowColumnResize="true"
-                                    EmptyText="@GridTextos.SinCoincidencias"
-                                    ApplyFilterText="@GridTextos.AplicarFiltro" ClearFilterText="@GridTextos.LimpiarFiltro">
-                        <Columns>
-                            <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="Numero" Title="N°" Width="@AnchoColumna.NumeroOrdenable" TextAlign="TextAlign.Center" />
-                            <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="Insumo" Title="Insumo" />
-                            @* Hasta 4 decimales, como se guardan (con N2, 33,3333 se veía 33,33). *@
-                            <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="PesoPorcentaje" Title="Peso %" Width="@AnchoColumna.Porcentaje"
-                                                  FormatString="{0:#,##0.00##}" TextAlign="TextAlign.Right" />
-                            <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="DescripcionINDEC" Title="Índice INDEC" />
-                        </Columns>
-                    </RadzenDataGrid>
-                </RadzenCard>
-            </RadzenColumn>
+                        <RadzenText TextStyle="TextStyle.Body2" class="app-muted rz-mb-0">
+                            Sin tabla de ponderación: la obra no puede calcular redeterminaciones hasta cargarla.
+                        </RadzenText>
+                    </RadzenCard>
+                </RadzenColumn>
+            }
+            foreach (var tabla in obra.TablasPonderacion)
+            {
+                <RadzenColumn Size="12">
+                    <RadzenCard Variant="Variant.Outlined">
+                        <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween"
+                                     AlignItems="AlignItems.Center" class="rz-mb-3">
+                            <RadzenText TextStyle="TextStyle.H6" TagName="TagName.H2" class="rz-mb-0">Tabla de Ponderación: @tabla.Nombre</RadzenText>
+                            <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem">
+                                <RadzenButton Text="Editar Tabla" Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Light"
+                                              Variant="Variant.Flat" Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/ponderacion"))" />
+                                <RadzenButton Text="Calcular Redeterminación" Icon="calculate" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
+                                              Click="@(() => Nav.NavigateTo($"redeterminacion/calcular?obraId={obra.Id}"))" />
+                            </RadzenStack>
+                        </RadzenStack>
+                        <RadzenDataGrid Data="@tabla.Items" TItem="ItemPonderacionObraVM"
+                                        Density="Density.Compact" AllowFiltering="true" FilterMode="FilterMode.CheckBoxList"
+                                        FilterCaseSensitivity="FilterCaseSensitivity.CaseInsensitive" AllowSorting="true" AllowColumnResize="true"
+                                        EmptyText="@GridTextos.SinCoincidencias"
+                                        ApplyFilterText="@GridTextos.AplicarFiltro" ClearFilterText="@GridTextos.LimpiarFiltro">
+                            <Columns>
+                                <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="Numero" Title="N°" Width="@AnchoColumna.NumeroOrdenable" TextAlign="TextAlign.Center" />
+                                <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="Insumo" Title="Insumo" />
+                                @* Hasta 4 decimales, como se guardan (con N2, 33,3333 se veía 33,33). *@
+                                <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="PesoPorcentaje" Title="Peso %" Width="@AnchoColumna.Porcentaje"
+                                                      FormatString="{0:#,##0.00##}" TextAlign="TextAlign.Right" />
+                                <RadzenDataGridColumn TItem="ItemPonderacionObraVM" Property="DescripcionINDEC" Title="Índice INDEC" />
+                            </Columns>
+                        </RadzenDataGrid>
+                    </RadzenCard>
+                </RadzenColumn>
+            }
         }
     </RadzenRow>
 }
@@ -236,6 +249,7 @@ else
 
     private ObraDetalleVM? obra;
     private bool noEncontrada;
+    private bool accesoCompleto;   // false = Director: solo la ficha y las prórrogas
     private bool procesando;
     private int idCargado;   // 0 = nada cargado; evita recargar si el parámetro no cambió
 
@@ -261,12 +275,35 @@ else
         procesando = true;
         try
         {
-            var resultado = await DialogService.OpenAsync<ProrrogaAgregarDialog>(
+            var resultado = await DialogService.OpenAsync<ProrrogaDialog>(
                 $"Prórroga N°{obra.Prorrogas.Count + 1} — {obra.Nombre}",
                 new Dictionary<string, object?>
                 {
-                    [nameof(ProrrogaAgregarDialog.ObraId)] = obra.Id,
-                    [nameof(ProrrogaAgregarDialog.FechaFinVigente)] = obra.FechaFinalContrato!.Value
+                    [nameof(ProrrogaDialog.ObraId)] = obra.Id,
+                    [nameof(ProrrogaDialog.FechaFinAnterior)] = obra.FechaFinalContrato!.Value
+                },
+                new DialogOptions { Width = AnchoDialogo.Medio });
+
+            if (resultado is true)
+                await RecargarAsync();
+        }
+        finally { procesando = false; }
+    }
+
+    private async Task EditarProrrogaAsync(ProrrogaObraVM p)
+    {
+        if (procesando || obra is null) return;
+        procesando = true;
+        try
+        {
+            var resultado = await DialogService.OpenAsync<ProrrogaDialog>(
+                $"Prórroga N°{p.Numero} — {obra.Nombre}",
+                new Dictionary<string, object?>
+                {
+                    [nameof(ProrrogaDialog.ObraId)] = obra.Id,
+                    [nameof(ProrrogaDialog.FechaFinAnterior)] = p.FechaFinAnterior,
+                    [nameof(ProrrogaDialog.Prorroga)] = p,
+                    [nameof(ProrrogaDialog.EsLaUltima)] = p.Numero == obra.Prorrogas.Max(x => x.Numero)
                 },
                 new DialogOptions { Width = AnchoDialogo.Medio });
 
@@ -284,13 +321,16 @@ else
         {
             await UiAcciones.ConfirmarEliminarYRecargarAsync(DialogService, Notifications,
                 $"Eliminar la prórroga N°{p.Numero} restaura el fin de contrato al {p.FechaFinAnterior:dd/MM/yyyy}. ¿Continuar?",
-                () => ObraService.EliminarProrrogaAsync(p.Id),
+                () => ObraService.EliminarProrrogaAsync(p.Id, p.RowVersion),
                 "Prórroga eliminada", $"Fin de contrato vigente: {p.FechaFinAnterior:dd/MM/yyyy}.",
                 "Ya eliminada", "Otro usuario eliminó esta prórroga; se recargó el detalle.",
                 RecargarAsync);
         }
         finally { procesando = false; }
     }
+
+    protected override void OnInitialized() =>
+        accesoCompleto = Roles.TieneAlguno(CurrentUser.IsInRole, Roles.Certificaciones);
 
     // OnParametersSetAsync (no OnInitializedAsync): Blazor reutiliza el componente
     // cuando sólo cambia el parámetro de ruta (ej. /obras/1 -> /obras/2).

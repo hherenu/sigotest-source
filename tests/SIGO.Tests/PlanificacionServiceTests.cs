@@ -205,7 +205,7 @@ public class PlanificacionServiceTests(LocalDbFixture fx) : IClassFixture<LocalD
 
         // Eliminar la última devuelve el fin anterior y la cuenta baja.
         var ultima = (await obras.ObtenerDetalleAsync(obraId))!.Prorrogas.MaxBy(p => p.Numero)!;
-        Assert.True(await obras.EliminarProrrogaAsync(ultima.Id));
+        Assert.True(await obras.EliminarProrrogaAsync(ultima.Id, ultima.RowVersion));
         var sinUltima = await servicio.BuildVmAsync(obraId);
         Assert.Equal(new DateTime(2031, 3, 31), sinUltima.FechaFin);
         Assert.Equal(1, sinUltima.CantidadProrrogas);

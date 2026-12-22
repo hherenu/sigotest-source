@@ -1,11 +1,12 @@
 @page "/obras"
-@attribute [Authorize(Roles = Roles.Certificaciones)]
+@attribute [Authorize(Roles = Roles.Obras)]
 @inject ObraService ObraService
 @inject NavigationManager Nav
 @inject DialogService DialogService
 @inject NotificationService Notifications
 @inject EstadoGrillas Grillas
 @inject RetornoObra Retorno
+@inject ICurrentUser CurrentUser
 
 <PageTitle>Obras</PageTitle>
 
@@ -14,19 +15,30 @@
         @if (obras is { Count: > 0 })
         {
             <FiltrosGrilla Vista="@vista" Placeholder="Buscar licitación, obra o contratista…" />
-            <RadzenButton Text="Exportar Excel" Icon="download" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Secondary" Variant="Variant.Flat"
-                          Click="@Exportar" title="Las obras que muestra la grilla, con todos los datos de su ficha" />
+            @if (accesoCompleto)
+            {
+                <RadzenButton Text="Exportar Excel" Icon="download" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Secondary" Variant="Variant.Flat"
+                              Click="@Exportar" title="Las obras que muestra la grilla, con todos los datos de su ficha" />
+            }
         }
         @* Primary: el alta es la acción principal del listado (Success queda para
            transiciones que consolidan estado — regla de color de la app). *@
-        <RadzenButton Text="Nueva Obra" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
-                      Click="@(() => Nav.NavigateTo("obras/nueva"))" />
+        @if (accesoCompleto)
+        {
+            <RadzenButton Text="Nueva Obra" Icon="add" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
+                          Click="@(() => Nav.NavigateTo("obras/nueva"))" />
+        }
     </Acciones>
 </CabeceraPagina>
 
 @if (obras is null)
 {
     <EstadoCargando Texto="Cargando obras…" />
+}
+else if (obras.Count == 0 && !accesoCompleto)
+{
+    <EstadoVacio Icono="apartment" Titulo="No tenés obras asignadas como director"
+                 Descripcion="Un administrador debe asignarte como director desde la ficha de cada obra." />
 }
 else if (obras.Count == 0)
 {
@@ -54,34 +66,37 @@ else
                               FormatString="{0:dd/MM/yyyy}" TextAlign="TextAlign.Center" />
         @* Estado en texto, sin badge (convenciones-ui, «Celdas en texto»). *@
         <RadzenDataGridColumn TItem="ObraVM" Property="Estado" Title="Estado" Width="@AnchoColumna.Estado" Sortable="false" />
-        @* Accesos a las secciones de la obra, en el orden de su ficha (convenciones-ui, «Íconos de
-           las filas»). Reemplazan la columna «Tablas», que solo contaba las de ponderación. Un solo
-           ícono de ir (la columna dice a qué sección), Primary como Editar; el «Volver» de la
-           sección trae de nuevo acá (RetornoObra). *@
-        <RadzenDataGridColumn TItem="ObraVM" Title="Estructuras" Width="120px" Sortable="false" Filterable="false"
-                              TextAlign="TextAlign.Center">
-            <Template Context="obra">
-                <RadzenButton Icon="arrow_forward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
-                              Variant="Variant.Text" title="Estructuras de costos"
-                              Click="@(() => IrASeccion(obra, "estructuras"))" />
-            </Template>
-        </RadzenDataGridColumn>
-        <RadzenDataGridColumn TItem="ObraVM" Title="Certificados" Width="120px" Sortable="false" Filterable="false"
-                              TextAlign="TextAlign.Center">
-            <Template Context="obra">
-                <RadzenButton Icon="arrow_forward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
-                              Variant="Variant.Text" title="Certificados de avance"
-                              Click="@(() => IrASeccion(obra, "certificados"))" />
-            </Template>
-        </RadzenDataGridColumn>
-        <RadzenDataGridColumn TItem="ObraVM" Title="Ponderación" Width="120px" Sortable="false" Filterable="false"
-                              TextAlign="TextAlign.Center">
-            <Template Context="obra">
-                <RadzenButton Icon="arrow_forward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
-                              Variant="Variant.Text" title="Tabla de ponderación"
-                              Click="@(() => IrASeccion(obra, "ponderacion"))" />
-            </Template>
-        </RadzenDataGridColumn>
+        @if (accesoCompleto)
+        {
+            @* Accesos a las secciones de la obra, en el orden de su ficha (convenciones-ui, «Íconos de
+               las filas»). Reemplazan la columna «Tablas», que solo contaba las de ponderación. Un solo
+               ícono de ir (la columna dice a qué sección), Primary como Editar; el «Volver» de la
+               sección trae de nuevo acá (RetornoObra). *@
+            <RadzenDataGridColumn TItem="ObraVM" Title="Estructuras" Width="120px" Sortable="false" Filterable="false"
+                                  TextAlign="TextAlign.Center">
+                <Template Context="obra">
+                    <RadzenButton Icon="arrow_forward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
+                                  Variant="Variant.Text" title="Estructuras de costos"
+                                  Click="@(() => IrASeccion(obra, "estructuras"))" />
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="ObraVM" Title="Certificados" Width="120px" Sortable="false" Filterable="false"
+                                  TextAlign="TextAlign.Center">
+                <Template Context="obra">
+                    <RadzenButton Icon="arrow_forward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
+                                  Variant="Variant.Text" title="Certificados de avance"
+                                  Click="@(() => IrASeccion(obra, "certificados"))" />
+                </Template>
+            </RadzenDataGridColumn>
+            <RadzenDataGridColumn TItem="ObraVM" Title="Ponderación" Width="120px" Sortable="false" Filterable="false"
+                                  TextAlign="TextAlign.Center">
+                <Template Context="obra">
+                    <RadzenButton Icon="arrow_forward" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
+                                  Variant="Variant.Text" title="Tabla de ponderación"
+                                  Click="@(() => IrASeccion(obra, "ponderacion"))" />
+                </Template>
+            </RadzenDataGridColumn>
+        }
         @* 3 íconos (tenía 210px y le sobraban ~86). *@
         <RadzenDataGridColumn TItem="ObraVM" Title="" Width="@AnchoColumna.Acciones(3)" Sortable="false" Filterable="false"
                               TextAlign="TextAlign.Center">
@@ -90,12 +105,15 @@ else
                     <RadzenButton Icon="visibility" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Info"
                                   Variant="Variant.Text" title="Ver"
                                   Click="@(() => Nav.NavigateTo($"obras/{obra.Id}"))" />
-                    <RadzenButton Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
-                                  Variant="Variant.Text" title="Editar"
-                                  Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/editar"))" />
-                    <RadzenButton Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger"
-                                  Variant="Variant.Text" title="Eliminar" Disabled="@procesando"
-                                  Click="@(() => EliminarAsync(obra))" />
+                    @if (accesoCompleto)
+                    {
+                        <RadzenButton Icon="edit" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Primary"
+                                      Variant="Variant.Text" title="Editar"
+                                      Click="@(() => Nav.NavigateTo($"obras/{obra.Id}/editar"))" />
+                        <RadzenButton Icon="delete" Size="ButtonSize.Small" ButtonStyle="ButtonStyle.Danger"
+                                      Variant="Variant.Text" title="Eliminar" Disabled="@procesando"
+                                      Click="@(() => EliminarAsync(obra))" />
+                    }
                 </RadzenStack>
             </Template>
         </RadzenDataGridColumn>
@@ -106,9 +124,11 @@ else
     private List<ObraVM>? obras;
     private VistaGrilla<ObraVM> vista = null!;
     private bool procesando;
+    private bool accesoCompleto;   // false = Director: solo ve sus obras (ficha y prórrogas)
 
     protected override async Task OnInitializedAsync()
     {
+        accesoCompleto = Roles.TieneAlguno(CurrentUser.IsInRole, Roles.Certificaciones);
         vista = new(Grillas.De("obras"), o => [o.NumeroLicitacion, o.Nombre, o.Contratista]);
         await CargarAsync();
     }

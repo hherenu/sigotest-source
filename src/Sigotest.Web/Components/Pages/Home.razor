@@ -72,8 +72,10 @@
 
         // Mismo criterio y orden que el menú lateral de MainLayout: un módulo por rol.
         var certificaciones = Roles.TieneAlguno(user.IsInRole, Roles.Certificaciones);
-        if (certificaciones)
-            modulos.Add(new("Obras", "Catálogo de obras, certificados y estructuras de costos", "apartment", "obras"));
+        if (Roles.TieneAlguno(user.IsInRole, Roles.Obras))
+            modulos.Add(new("Obras", certificaciones
+                ? "Catálogo de obras, certificados y estructuras de costos"
+                : "Datos y prórrogas de tus obras asignadas", "apartment", "obras"));
         if (Roles.TieneAlguno(user.IsInRole, Roles.Planificacion))
             modulos.Add(new("Planificación", "Curvas de inversión por obra y circuito de aprobación", "event_note", "planificacion"));
         if (certificaciones)

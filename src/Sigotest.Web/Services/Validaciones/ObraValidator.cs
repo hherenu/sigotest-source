@@ -98,6 +98,26 @@ public static class ObraValidator
     }
 
     /// <summary>
+    /// Modificación de una prórroga: la fecha de fin solo cambia en la última (las
+    /// posteriores parten de ella, ver <see cref="EliminarProrroga"/>) y sigue siendo
+    /// posterior a la que extiende. El acto, el IF y las observaciones se corrigen en
+    /// cualquiera.
+    /// </summary>
+    public static string? ModificarProrroga(int numero, DateTime fechaFinAnterior, DateTime fechaFinActual,
+        DateTime? fechaFinNueva, bool hayPosterior)
+    {
+        if (fechaFinNueva is null)
+            return "La nueva fecha de fin es obligatoria.";
+        if (fechaFinNueva.Value.Date == fechaFinActual.Date)
+            return null;
+        if (hayPosterior)
+            return $"Solo se puede cambiar la fecha de la última prórroga de la obra. La prórroga N°{numero} tiene posteriores que parten de su fecha.";
+        if (fechaFinNueva.Value.Date <= fechaFinAnterior.Date)
+            return $"La nueva fecha de fin ({fechaFinNueva:dd/MM/yyyy}) debe ser posterior a la que extiende ({fechaFinAnterior:dd/MM/yyyy}).";
+        return null;
+    }
+
+    /// <summary>
     /// Solo la última prórroga de la obra puede eliminarse (restaura su fecha anterior):
     /// las posteriores parten de su fecha nueva y quitar una intermedia dejaría el
     /// encadenado y la numeración inconsistentes. Misma regla que los disparos de

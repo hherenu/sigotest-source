@@ -1,0 +1,88 @@
+@inject ObraService ObraService
+@inject DialogService DialogService
+@inject NotificationService Notifications
+
+@* Alta o modificación (con Prorroga) de una prórroga de plazo desde el detalle de la obra
+   (edición corta → diálogo).
+   La fecha nueva es el dato: no se trabaja en días. Cierra con true si guardó (el
+   llamador recarga el detalle); un rechazo de negocio avisa y queda abierto. *@
+
+<RadzenTemplateForm TItem="NuevaProrrogaVM" Data="@datos" Submit="@GuardarAsync">
+    <RadzenStack Gap="0.75rem">
+        <RadzenText TextStyle="TextStyle.Body2" class="app-muted rz-mb-0">
+            @(Prorroga is null ? "Fin de contrato vigente" : "Extiende el fin de contrato del"): <b>@FechaFinAnterior.ToString("dd/MM/yyyy")</b>
+        </RadzenText>
+        <div>
+            <RadzenFormField Text="Nueva fecha de fin *" Variant="Variant.Outlined" style="width:100%">
+                <RadzenDatePicker @bind-Value="datos.FechaFinNueva" Name="FechaFinNueva" Disabled="@(!EsLaUltima)" DateFormat="dd/MM/yyyy" ShowTime="false" style="width:100%" />
+            </RadzenFormField>
+            <RadzenRequiredValidator Component="FechaFinNueva" Text="La nueva fecha de fin es obligatoria" Popup="true" />
+            @if (!EsLaUltima)
+            {
+                <RadzenText TextStyle="TextStyle.Caption" class="app-muted rz-mb-0">
+                    La fecha solo se cambia en la última prórroga: las posteriores parten de esta.
+                </RadzenText>
+            }
+        </div>
+        <RadzenFormField Text="Fecha del acto" Variant="Variant.Outlined" style="width:100%">
+            <RadzenDatePicker @bind-Value="datos.FechaActo" DateFormat="dd/MM/yyyy" ShowTime="false" style="width:100%" />
+        </RadzenFormField>
+        <RadzenFormField Text="IF del acto" Variant="Variant.Outlined" style="width:100%" title="N° de documento GDE (IF-…)">
+            <RadzenTextBox @bind-Value="datos.IFActo" MaxLength="LargoTexto.PorDefecto" style="width:100%" />
+        </RadzenFormField>
+        <RadzenFormField Text="Observaciones" Variant="Variant.Outlined" style="width:100%">
+            <RadzenTextArea @bind-Value="datos.Observaciones" MaxLength="LargoTexto.Observaciones" Rows="2" style="width:100%" />
+        </RadzenFormField>
+        <RadzenStack Orientation="Orientation.Horizontal" Gap="0.5rem" JustifyContent="JustifyContent.End">
+            <RadzenButton Text="Cancelar" Icon="close" ButtonStyle="ButtonStyle.Light" Variant="Variant.Flat"
+                          Click="@(() => DialogService.Close(false))" />
+            <RadzenButton ButtonType="ButtonType.Submit" Text="@(Prorroga is null ? "Registrar prórroga" : "Guardar")"
+                          Icon="@(Prorroga is null ? "add" : "save")" ButtonStyle="ButtonStyle.Primary"
+                          IsBusy="@procesando" BusyText="Guardando..." />
+        </RadzenStack>
+    </RadzenStack>
+</RadzenTemplateForm>
+
+@code {
+    [Parameter] public int ObraId { get; set; }
+    /// <summary>La fecha que la prórroga extiende: el fin vigente en el alta, la anterior al modificar.</summary>
+    [Parameter] public DateTime FechaFinAnterior { get; set; }
+    /// <summary>La prórroga a modificar; null = alta.</summary>
+    [Parameter] public ProrrogaObraVM? Prorroga { get; set; }
+    /// <summary>false = tiene posteriores que parten de su fecha: la fecha no se cambia.</summary>
+    [Parameter] public bool EsLaUltima { get; set; } = true;
+
+    private NuevaProrrogaVM datos = new();
+    private bool procesando;
+
+    protected override void OnInitialized() => datos = Prorroga is null
+        ? new NuevaProrrogaVM { ObraId = ObraId }
+        : new EditarProrrogaVM
+        {
+            Id = Prorroga.Id, ObraId = ObraId, FechaFinNueva = Prorroga.FechaFinNueva, FechaActo = Prorroga.FechaActo,
+            IFActo = Prorroga.IFActo, Observaciones = Prorroga.Observaciones, RowVersion = Prorroga.RowVersion
+        };
+
+    private async Task GuardarAsync()
+    {
+        if (procesando) return;
+        procesando = true;
+        try
+        {
+            // Los rechazos de negocio (fecha no posterior a la vigente) llegan como
+            // InvalidOperationException del servicio: Persistencia los notifica.
+            if (!await Persistencia.EjecutarAsync(() => datos is EditarProrrogaVM editada
+                    ? ObraService.ModificarProrrogaAsync(editada)
+                    : ObraService.AgregarProrrogaAsync(datos), Notifications))
+                return;
+
+            Notifications.Notify(NotificationSeverity.Success,
+                Prorroga is null ? "Prórroga registrada" : "Prórroga modificada",
+                Prorroga is null || EsLaUltima
+                    ? $"Fin de contrato vigente: {datos.FechaFinNueva:dd/MM/yyyy}."
+                    : $"Se actualizaron los datos de la prórroga N°{Prorroga.Numero}.", 4000);
+            DialogService.Close(true);
+        }
+        finally { procesando = false; }
+    }
+}
