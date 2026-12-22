@@ -93,22 +93,85 @@ public class ObraProrrogaTests(LocalDbFixture fx) : IClassFixture<LocalDbFixture
         var prorrogas = (await ObraAsync(obraId)).Prorrogas.OrderBy(p => p.Numero).ToList();
 
         // La primera tiene posteriores: rechazo sin tocar nada.
-        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.EliminarProrrogaAsync(prorrogas[0].Id));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.EliminarProrrogaAsync(prorrogas[0].Id, prorrogas[0].RowVersion));
         Assert.Contains("Solo se puede eliminar la última", ex.Message);
         Assert.Equal(new DateTime(2031, 1, 31), (await ObraAsync(obraId)).FechaFinalContrato);
 
         // La última: se elimina y la obra vuelve a la fecha anterior a ella.
-        Assert.True(await svc.EliminarProrrogaAsync(prorrogas[1].Id));
+        Assert.True(await svc.EliminarProrrogaAsync(prorrogas[1].Id, prorrogas[1].RowVersion));
         var obra = await ObraAsync(obraId);
         Assert.Equal(new DateTime(2030, 9, 30), obra.FechaFinalContrato);
         Assert.Single(obra.Prorrogas);
 
         // Ya eliminada: false (patrón "ya la borró otro usuario").
-        Assert.False(await svc.EliminarProrrogaAsync(prorrogas[1].Id));
+        Assert.False(await svc.EliminarProrrogaAsync(prorrogas[1].Id, prorrogas[1].RowVersion));
 
         // Sin prórrogas queda el fin original.
-        Assert.True(await svc.EliminarProrrogaAsync(prorrogas[0].Id));
+        Assert.True(await svc.EliminarProrrogaAsync(prorrogas[0].Id, prorrogas[0].RowVersion));
         Assert.Equal(new DateTime(2030, 6, 30), (await ObraAsync(obraId)).FechaFinalContrato);
+    }
+
+    private static EditarProrrogaVM Editar(ProrrogaObraVM p) => new()
+    {
+        Id = p.Id, FechaFinNueva = p.FechaFinNueva, FechaActo = p.FechaActo, IFActo = p.IFActo,
+        Observaciones = p.Observaciones, RowVersion = p.RowVersion
+    };
+
+    [Fact]
+    public async Task Modificar_LaUltimaActualizaElFinVigenteYLasOtrasSoloSusDatos()
+    {
+        var obraId = await CrearObraAsync(new DateTime(2030, 6, 30));
+        var svc = Svc();
+        await svc.AgregarProrrogaAsync(new NuevaProrrogaVM { ObraId = obraId, FechaFinNueva = new DateTime(2030, 9, 30) });
+        await svc.AgregarProrrogaAsync(new NuevaProrrogaVM { ObraId = obraId, FechaFinNueva = new DateTime(2031, 1, 31) });
+        var filas = (await svc.ObtenerDetalleAsync(obraId))!.Prorrogas;
+
+        // Intermedia: los datos del acto sí, la fecha no (la segunda parte de ella).
+        var primera = Editar(filas[0]);
+        primera.IFActo = "  IF-CORREGIDO  ";
+        await svc.ModificarProrrogaAsync(primera);
+        primera = Editar((await svc.ObtenerDetalleAsync(obraId))!.Prorrogas[0]);
+        Assert.Equal("IF-CORREGIDO", primera.IFActo);
+        primera.FechaFinNueva = new DateTime(2030, 10, 31);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => svc.ModificarProrrogaAsync(primera));
+        Assert.Contains("última prórroga", ex.Message);
+        Assert.Equal(new DateTime(2031, 1, 31), (await ObraAsync(obraId)).FechaFinalContrato);
+
+        // Última: la fecha nueva pasa a ser el fin vigente de la obra.
+        var segunda = Editar(filas[1]);
+        segunda.FechaFinNueva = new DateTime(2030, 12, 15);
+        await svc.ModificarProrrogaAsync(segunda);
+        var obra = await ObraAsync(obraId);
+        Assert.Equal(new DateTime(2030, 12, 15), obra.FechaFinalContrato);
+        var ultima = obra.Prorrogas.Single(p => p.Numero == 2);
+        Assert.Equal(new DateTime(2030, 12, 15), ultima.FechaFinNueva);
+        Assert.Equal(new DateTime(2030, 9, 30), ultima.FechaFinAnterior);
+    }
+
+    [Fact]
+    public async Task ModificarOEliminar_ConUnaFilaViejaOEliminada_NoPisaNada()
+    {
+        var obraId = await CrearObraAsync(new DateTime(2030, 6, 30));
+        var svc = Svc();
+        await svc.AgregarProrrogaAsync(new NuevaProrrogaVM { ObraId = obraId, FechaFinNueva = new DateTime(2030, 9, 30) });
+        var fila = (await svc.ObtenerDetalleAsync(obraId))!.Prorrogas.Single();
+
+        var uno = Editar(fila);
+        uno.Observaciones = "La que quedó";
+        await svc.ModificarProrrogaAsync(uno);
+        var otro = Editar(fila); // misma pantalla, abierta antes del cambio de arriba
+        otro.Observaciones = "Pisada";
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => svc.ModificarProrrogaAsync(otro));
+        Assert.Equal("La que quedó", (await ObraAsync(obraId)).Prorrogas.Single().Observaciones);
+
+        // Eliminar desde esa misma pantalla tampoco: borraría una corrección que no se vio.
+        await Assert.ThrowsAsync<DbUpdateConcurrencyException>(() => svc.EliminarProrrogaAsync(fila.Id, fila.RowVersion));
+        Assert.Equal(new DateTime(2030, 9, 30), (await ObraAsync(obraId)).FechaFinalContrato);
+
+        fila = (await svc.ObtenerDetalleAsync(obraId))!.Prorrogas.Single();
+        Assert.True(await svc.EliminarProrrogaAsync(fila.Id, fila.RowVersion));
+        var ex = await Assert.ThrowsAnyAsync<InvalidOperationException>(() => svc.ModificarProrrogaAsync(otro));
+        Assert.Contains("ya no existe", ex.Message);
     }
 
     [Fact]

@@ -56,10 +56,9 @@
                tooltip el ícono es la única pista (y el lector de pantalla anuncia la
                ligadura Material en inglés). Expandido, title=null no emite atributo. *@
             <RadzenPanelMenuItem Text="Inicio" Icon="home" Path="" Match="NavLinkMatch.All" title="@Tooltip("Inicio")" />
-            @* Orden: Inicio, Obras, Planificación, Redeterminación, Usuarios. Obras y
-               Redeterminación comparten rol pero van en dos AuthorizeView para dejar
-               Planificación en el medio. *@
-            <AuthorizeView Roles="@Roles.Certificaciones">
+            @* Orden: Inicio, Obras, Planificación, Redeterminación, Usuarios. A Obras
+               entra también el Director (ficha y prórrogas de las suyas). *@
+            <AuthorizeView Roles="@Roles.Obras">
                 <RadzenPanelMenuItem Text="Obras" Icon="apartment" Path="obras" title="@Tooltip("Obras")" />
             </AuthorizeView>
             <AuthorizeView Roles="@Roles.Planificacion">

@@ -218,6 +218,22 @@ public class ObraValidatorTests
             ObraValidator.EliminarProrroga(1, hayPosterior: true));
     }
 
+    [Fact]
+    public void ModificarProrroga_LaFechaSoloEnLaUltimaYPosteriorALaQueExtiende()
+    {
+        var actual = Hoy.AddDays(30);
+        // Sin cambiar la fecha se puede siempre (se corrigen los otros datos).
+        Assert.Null(ObraValidator.ModificarProrroga(1, Hoy, actual, actual, hayPosterior: true));
+        Assert.Null(ObraValidator.ModificarProrroga(1, Hoy, actual, Hoy.AddDays(1), hayPosterior: false));
+
+        Assert.Equal("La nueva fecha de fin es obligatoria.",
+            ObraValidator.ModificarProrroga(1, Hoy, actual, null, hayPosterior: false));
+        Assert.Contains("Solo se puede cambiar la fecha de la última prórroga",
+            ObraValidator.ModificarProrroga(1, Hoy, actual, Hoy.AddDays(10), hayPosterior: true));
+        Assert.Contains("debe ser posterior a la que extiende",
+            ObraValidator.ModificarProrroga(1, Hoy, actual, Hoy, hayPosterior: false));
+    }
+
     // ── Eliminar (mensaje de dependencias) ───────────────────────────────────────
 
     [Fact]

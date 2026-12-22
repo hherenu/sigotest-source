@@ -99,7 +99,8 @@ public enum Moneda
 /// <summary>
 /// Rol de aplicación de un usuario del dominio. Admin todo (incluye ABM de usuarios);
 /// CCyR opera certificaciones y redeterminaciones; Director/Gerente/Presupuesto son
-/// los actores del circuito de Planificación (cargar / aprobar-revisar / conocer).
+/// los actores del circuito de Planificación (cargar / aprobar-revisar / conocer). El
+/// Director además ve la ficha de sus obras asignadas y gestiona sus prórrogas.
 /// </summary>
 public enum RolUsuario
 {

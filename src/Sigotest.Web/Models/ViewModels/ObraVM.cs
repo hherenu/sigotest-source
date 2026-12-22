@@ -77,7 +77,7 @@ public class ObraDetalleVM : ObraVM
 
 /// <summary>Fila de prórroga en el detalle de la obra.</summary>
 public record ProrrogaObraVM(int Id, int Numero, DateTime FechaFinAnterior, DateTime FechaFinNueva,
-    DateTime? FechaActo, string? IFActo, string? Observaciones);
+    DateTime? FechaActo, string? IFActo, string? Observaciones, byte[] RowVersion);
 
 /// <summary>Alta de una prórroga (diálogo del detalle de la obra). La fecha anterior y el número los pone el servicio.</summary>
 public class NuevaProrrogaVM
@@ -87,6 +87,15 @@ public class NuevaProrrogaVM
     public DateTime? FechaActo { get; set; }
     public string? IFActo { get; set; }
     public string? Observaciones { get; set; }
+}
+
+/// <summary>Modificación de una prórroga ya registrada (mismos campos que el alta).</summary>
+public class EditarProrrogaVM : NuevaProrrogaVM
+{
+    public int Id { get; set; }
+
+    /// <summary>Token de concurrencia de la fila que la página mostró.</summary>
+    public byte[] RowVersion { get; set; } = [];
 }
 
 /// <summary>Resumen de una estructura de costos para el detalle de la obra.</summary>
