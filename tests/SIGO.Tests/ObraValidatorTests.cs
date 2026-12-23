@@ -115,6 +115,16 @@ public class ObraValidatorTests
     public void Guardar_SinLicitacion_Rechaza() =>
         Assert.Equal("La licitación es obligatoria", ObraValidator.Guardar("Estación Sáenz", null, Presupuestos()));
 
+    [Theory]
+    [InlineData("LP253/25 G1", "LP253/25G1")]
+    [InlineData("  lp 253/25  g1 ", "LP253/25G1")]
+    [InlineData("LP 253/25 G2", "LP253/25G2")]
+    [InlineData("A definir", null)]
+    [InlineData("-", null)]
+    [InlineData(null, null)]
+    public void ClaveLicitacion_IgnoraEspaciosYMayusculas_YSinNumeroNoHayClave(string? numero, string? clave) =>
+        Assert.Equal(clave, ObraValidator.ClaveLicitacion(numero));
+
     [Fact]
     public void Guardar_OficialSoloEnDolares_Pasa() =>
         // Hay obras solo en dólares: el oficial es obligatorio en alguna moneda, no en pesos.

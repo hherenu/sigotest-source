@@ -162,10 +162,29 @@ public class ObraService(IDbContextFactory<AppDbContext> dbFactory, ICurrentUser
         Validacion.Exigir(ObraValidator.Guardar(vm.Nombre, vm.NumeroLicitacion, vm.Presupuestos));
 
         await using var db = await dbFactory.CreateDbContextAsync();
+        await ExigirLicitacionUnicaAsync(db, vm);
         var obra = new Obra();
         Aplicar(vm, obra);
         db.Obras.Add(obra);
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Rechaza el N° de licitación que ya tiene otra obra. Se compara en memoria (son pocas
+    /// obras) para que la normalización sea solo la de <see cref="ObraValidator.ClaveLicitacion"/>.
+    /// Sin índice único en la base: dos altas simultáneas del mismo número no se detectan.
+    /// </summary>
+    private static async Task ExigirLicitacionUnicaAsync(AppDbContext db, ObraVM vm)
+    {
+        if (ObraValidator.ClaveLicitacion(vm.NumeroLicitacion) is not string clave) return;
+
+        var otras = await db.Obras.AsNoTracking()
+            .Where(o => o.Id != vm.Id)
+            .OrderBy(o => o.Id)
+            .Select(o => new { o.Nombre, o.NumeroLicitacion })
+            .ToListAsync();
+        var existente = otras.FirstOrDefault(o => ObraValidator.ClaveLicitacion(o.NumeroLicitacion) == clave);
+        Validacion.Exigir(ObraValidator.LicitacionDuplicada(vm.NumeroLicitacion.Trim(), existente?.Nombre.Trim()));
     }
 
     /// <summary>
@@ -184,6 +203,10 @@ public class ObraService(IDbContextFactory<AppDbContext> dbFactory, ICurrentUser
             // ("recargá la página"), que es exactamente lo que corresponde hacer.
             ?? throw new DbUpdateConcurrencyException(
                 "La obra fue eliminada por otro usuario mientras la editabas.");
+
+        // Solo si cambia: una obra que ya estuviera repetida se tiene que poder editar.
+        if (ObraValidator.ClaveLicitacion(vm.NumeroLicitacion) != ObraValidator.ClaveLicitacion(obra.NumeroLicitacion))
+            await ExigirLicitacionUnicaAsync(db, vm);
 
         // Con prórrogas registradas la fecha de fin vigente la gobiernan ellas: el
         // formulario la muestra deshabilitada y acá se conserva la de la DB (espejo
@@ -385,7 +408,7 @@ public class ObraService(IDbContextFactory<AppDbContext> dbFactory, ICurrentUser
     private static void Aplicar(ObraVM vm, Obra o)
     {
         o.Nombre = vm.Nombre;
-        o.NumeroLicitacion = vm.NumeroLicitacion;
+        o.NumeroLicitacion = vm.NumeroLicitacion.Trim();
         o.Antecedentes = vm.Antecedentes;
         o.Contratista = vm.Contratista;
         o.PUByC = vm.PUByC;

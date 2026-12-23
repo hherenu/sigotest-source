@@ -72,6 +72,21 @@ public static class ObraValidator
         return null;
     }
 
+    /// <summary>
+    /// Clave para comparar N° de licitación: sin espacios y en mayúsculas («LP253/25 G1» y
+    /// «lp 253/25 g1» son la misma). El renglón o grupo (R1, G2) es parte del número: cada
+    /// uno es una obra. null si no tiene ningún dígito («A definir», «-»): todavía no
+    /// identifica una licitación y puede repetirse.
+    /// </summary>
+    public static string? ClaveLicitacion(string? numeroLicitacion) =>
+        numeroLicitacion is not null && numeroLicitacion.Any(char.IsDigit)
+            ? string.Concat(numeroLicitacion.Where(c => !char.IsWhiteSpace(c))).ToUpperInvariant()
+            : null;
+
+    /// <summary>N° de licitación único; <paramref name="obraExistente"/> es la obra que ya lo tiene (null = ninguna).</summary>
+    public static string? LicitacionDuplicada(string numeroLicitacion, string? obraExistente) =>
+        obraExistente is null ? null : $"Ya existe una obra con la licitación «{numeroLicitacion}»: {obraExistente}.";
+
     public const string PresupuestoNoPositivo = "Los presupuestos deben ser mayores a cero (o quedar vacíos)";
 
     /// <summary>
