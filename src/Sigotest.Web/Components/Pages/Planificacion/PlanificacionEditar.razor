@@ -280,7 +280,7 @@ else
                                     @foreach (var m in vm.Monedas)
                                     {
                                         <RadzenColumn Size="6" SizeMD="4" SizeLG="2" @key="@($"aut-{m}")">
-                                            <RadzenFormField Text="@($"Autorizado · {Fmt.Simbolo(m)}")" title="Monto autorizado del bloque en esta moneda" Variant="Variant.Outlined" Style="width:100%">
+                                            <RadzenFormField Text="@($"Autorizado · {Fmt.Simbolo(m)}")" title="@(bloque.Tipo == TipoAutorizante.BED ? "Monto autorizado del bloque en esta moneda. Si es una economía, va en negativo, igual que los meses" : "Monto autorizado del bloque en esta moneda")" Variant="Variant.Outlined" Style="width:100%">
                                                 @Celda(id, ConceptoPlanMonto.MontoAutorizado, null, null, m)
                                             </RadzenFormField>
                                         </RadzenColumn>
@@ -414,10 +414,11 @@ else
                                 @foreach (var m in monedasBloque)
                                 {
                                     var d = AutorizadoVsPlanificado(id, m);
+                                    var pendiente = PlanificacionValidator.Pendiente(Totales.MontoAutorizado(id, m), d);
                                     <RadzenText TextStyle="TextStyle.Caption" class="app-muted rz-mb-0" @key="m">
                                         Planificado <b>@Fmt.Simbolo(m) @Fmt.Pesos(SumaPlanificado(id, m))</b>
                                         de <b>@Fmt.Simbolo(m) @Fmt.Pesos(Totales.MontoAutorizado(id, m))</b> autorizados ·
-                                        <b style="@ColorDiferencia(d)">@TextoDiferencia(d, m)</b>
+                                        <b style="@ColorPendiente(pendiente)">@TextoDiferencia(pendiente, d, m)</b>
                                     </RadzenText>
                                 }
                             </RadzenStack>
@@ -440,7 +441,8 @@ else
                     @* Autorizado, planificado y diferencia de cada bloque por moneda, con subtotales
                        por tipo y el total de la obra: reemplaza al resumen que estaba arriba de las
                        pestañas y a la tabla de totales por tipo. Solo las monedas con montos. *@
-                    @{ var monedasTotales = vm.Monedas.Where(m => TotalAutorizado(m) != 0 || TotalPlanificado(m) != 0).ToList(); }
+                    @* Por bloque y no por el total: una economía puede compensar a otro bloque y dar 0. *@
+                    @{ var monedasTotales = vm.Monedas.Where(m => vm.Bloques.Any(b => MonedasConMontos(b.AutorizanteId).Contains(m))).ToList(); }
                     @if (monedasTotales.Count == 0)
                     {
                         <RadzenText TextStyle="TextStyle.Caption" class="app-muted rz-mb-0">Sin montos cargados.</RadzenText>
@@ -481,7 +483,7 @@ else
                                                 var dif = aut - plan;
                                                 <td class="num">@Fmt.Simbolo(m) @Fmt.Pesos(aut)</td>
                                                 <td class="num">@Fmt.Simbolo(m) @Fmt.Pesos(plan)</td>
-                                                <td class="num" style="@ColorDiferencia(dif)">@Fmt.Simbolo(m) @Fmt.Pesos(dif)</td>
+                                                <td class="num" style="@ColorPendiente(PlanificacionValidator.Pendiente(aut, dif))">@Fmt.Simbolo(m) @Fmt.Pesos(dif)</td>
                                             }
                                             <td>
                                                 @* Texto, sin badge (convenciones-ui, «Celdas en texto»): color de alerta
@@ -506,7 +508,7 @@ else
                                                 var plan = PlanificadoPorTipo(tipo, m);
                                                 <td class="num">@Fmt.Simbolo(m) @Fmt.Pesos(aut)</td>
                                                 <td class="num">@Fmt.Simbolo(m) @Fmt.Pesos(plan)</td>
-                                                <td class="num" style="@ColorDiferencia(aut - plan)">@Fmt.Simbolo(m) @Fmt.Pesos(aut - plan)</td>
+                                                <td class="num" style="@ColorPendiente(PlanificacionValidator.Pendiente(aut, aut - plan))">@Fmt.Simbolo(m) @Fmt.Pesos(aut - plan)</td>
                                             }
                                             <td></td>
                                         </tr>
@@ -518,7 +520,7 @@ else
                                             var difTotal = TotalAutorizado(m) - TotalPlanificado(m);
                                             <td class="num">@Fmt.Simbolo(m) @Fmt.Pesos(TotalAutorizado(m))</td>
                                             <td class="num">@Fmt.Simbolo(m) @Fmt.Pesos(TotalPlanificado(m))</td>
-                                            <td class="num" style="@ColorDiferencia(difTotal)">@Fmt.Simbolo(m) @Fmt.Pesos(difTotal)</td>
+                                            <td class="num" style="@ColorPendiente(PlanificacionValidator.Pendiente(TotalAutorizado(m), difTotal))">@Fmt.Simbolo(m) @Fmt.Pesos(difTotal)</td>
                                         }
                                         <td></td>
                                     </tr>
@@ -763,17 +765,21 @@ else
     private (string Texto, BadgeStyle Estilo) EstadoBloque(int autorizanteId)
     {
         var totales = Totales;
-        var diferencias = vm!.Monedas.Select(m => totales.AutorizadoVsPlanificado(autorizanteId, m)).ToList();
-        if (diferencias.Any(d => d < 0)) return ("Excede lo autorizado", BadgeStyle.Danger);
-        if (diferencias.Any(d => d > 0)) return ("Falta planificar", BadgeStyle.Warning);
+        var pendientes = vm!.Monedas.Select(m => PlanificacionValidator.Pendiente(
+            totales.MontoAutorizado(autorizanteId, m), totales.AutorizadoVsPlanificado(autorizanteId, m))).ToList();
+        if (pendientes.Any(p => p < 0)) return ("Excede lo autorizado", BadgeStyle.Danger);
+        if (pendientes.Any(p => p > 0)) return ("Falta planificar", BadgeStyle.Warning);
         if (MesesFueraDePlazo(autorizanteId).Count > 0) return ("Meses fuera de plazo", BadgeStyle.Warning);
         if (MonedasConMontos(autorizanteId).Count == 0) return ("Sin montos", BadgeStyle.Secondary);
         return ("Cuadra", BadgeStyle.Success);
     }
 
-    /// <summary>Color de una diferencia: solo cuando hay algo que corregir (rojo excede, ámbar falta).</summary>
-    private static string ColorDiferencia(decimal dif) =>
-        dif < 0 ? "color:var(--rz-danger)" : dif > 0 ? "color:var(--rz-warning-dark)" : "";
+    /// <summary>
+    /// Color de una diferencia, según PlanificacionValidator.Pendiente: solo cuando hay algo
+    /// que corregir (rojo excede, ámbar falta).
+    /// </summary>
+    private static string ColorPendiente(decimal pendiente) =>
+        pendiente < 0 ? "color:var(--rz-danger)" : pendiente > 0 ? "color:var(--rz-warning-dark)" : "";
 
     /// <summary>Paso del circuito para el stepper: Pendiente/En revisión → Cargada → Aprobada → Conocida.</summary>
     private int PasoActual => vm!.Estado switch
@@ -799,7 +805,7 @@ else
         var totales = Totales;
         var balance = PlanificacionValidator.Balanceado(
             vm.Bloques.SelectMany(b => vm.Monedas.Select(m =>
-                (b.Titulo, m, totales.AutorizadoVsPlanificado(b.AutorizanteId, m)))));
+                (b.Titulo, m, totales.MontoAutorizado(b.AutorizanteId, m), totales.AutorizadoVsPlanificado(b.AutorizanteId, m)))));
         if (balance is not null) lista.Add(balance);
 
         var fuera = PlanificacionValidator.MesesFueraDePlazo(
@@ -1042,10 +1048,10 @@ else
     /// <summary>Los meses que las herramientas pueden completar: nunca los que quedaron fuera del plazo.</summary>
     private IEnumerable<PeriodoVM> MensualesEnPlazo => Mensuales.Where(p => !vm!.EsFueraDePlazo(p));
 
-    /// <summary>"Restan $ X por planificar", "Excede en $ X" o "cuadra", según el signo de la diferencia.</summary>
-    private static string TextoDiferencia(decimal d, Moneda m) =>
-        d > 0 ? $"Restan {Fmt.Simbolo(m)} {Fmt.Pesos(d)} por planificar"
-        : d < 0 ? $"Excede en {Fmt.Simbolo(m)} {Fmt.Pesos(-d)}"
+    /// <summary>"Restan $ X por planificar", "Excede en $ X" o "cuadra". En una economía los importes van en negativo.</summary>
+    private static string TextoDiferencia(decimal pendiente, decimal d, Moneda m) =>
+        pendiente > 0 ? $"Restan {Fmt.Simbolo(m)} {Fmt.Pesos(d)} por planificar"
+        : pendiente < 0 ? $"Excede en {Fmt.Simbolo(m)} {Fmt.Pesos(-d)}"
         : "cuadra";
 
     private void RepartirRestante(int autId)
@@ -1054,7 +1060,8 @@ else
         foreach (var m in vm!.Monedas)
         {
             var resto = AutorizadoVsPlanificado(autId, m);
-            if (resto <= 0) continue;
+            // En una economía el resto es negativo y se reparte igual.
+            if (PlanificacionValidator.Pendiente(Totales.MontoAutorizado(autId, m), resto) <= 0) continue;
             var vacios = MensualesEnPlazo
                 .Where(p => (celdas.TryGetValue((autId, ConceptoPlanMonto.Mensual, p.Anio, p.Mes, m), out var v) ? v : null) is null or 0)
                 .ToList();

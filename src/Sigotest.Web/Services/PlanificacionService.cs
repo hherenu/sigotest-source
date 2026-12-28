@@ -491,7 +491,7 @@ public class PlanificacionService(
     /// Diferencias Autorizado − Planificado por bloque × moneda sobre las filas de montos
     /// persistidas. Alimentan <see cref="PlanificacionValidator.Balanceado"/>.
     /// </summary>
-    private static IEnumerable<(string Bloque, Moneda Moneda, decimal Diferencia)> DiferenciasAutorizadoVsPlanificado(
+    private static IEnumerable<(string Bloque, Moneda Moneda, decimal Autorizado, decimal Diferencia)> DiferenciasAutorizadoVsPlanificado(
         IEnumerable<Autorizante> autorizantes,
         ILookup<int, (ConceptoPlanMonto Concepto, Moneda Moneda, decimal Monto)> filas)
     {
@@ -501,7 +501,7 @@ public class PlanificacionService(
                 var autorizado = g.Where(f => f.Concepto == ConceptoPlanMonto.MontoAutorizado).Sum(f => f.Monto);
                 var planificado = g.Where(f => f.Concepto != ConceptoPlanMonto.MontoAutorizado).Sum(f => f.Monto);
                 if (autorizado != planificado)
-                    yield return (TituloBloque(aut), g.Key, autorizado - planificado);
+                    yield return (TituloBloque(aut), g.Key, autorizado, autorizado - planificado);
             }
     }
 

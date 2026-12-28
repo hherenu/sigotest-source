@@ -627,6 +627,38 @@ public class PlanificacionServiceTests(LocalDbFixture fx) : IClassFixture<LocalD
     }
 
     [Fact]
+    public async Task BedDeEconomia_ConAutorizadoYMesesEnNegativo_CuadraYAvanza()
+    {
+        var (servicio, _) = Crear(Roles.Admin);
+        var (obraId, plan, basica) = await CrearPlanBalanceadoAsync(servicio);
+        var bed = await servicio.AgregarAutorizanteAsync(plan.Id, TipoAutorizante.BED, null, null);
+        PlanMontoInput Mes(int autId, int mes, decimal monto) =>
+            new(autId, ConceptoPlanMonto.Mensual, 2030, mes, Moneda.Pesos, monto);
+        PlanMontoInput[] comunes =
+        [
+            Mes(basica.Id, 1, 100m),
+            new(bed.Id, ConceptoPlanMonto.MontoAutorizado, null, null, Moneda.Pesos, -40m),
+            Mes(bed.Id, 1, -10m)
+        ];
+
+        // A medio cargar: falta planificar (en negativo), no "de más".
+        var avisos = await servicio.GuardarGrillaAsync(plan.Id, comunes, PeriodosTest);
+        Assert.Single(avisos, a => a.Contains($"falta planificar {-30m:N2}"));
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => servicio.MarcarCargadaAsync(plan.Id));
+        Assert.Contains($"falta planificar {-30m:N2}", ex.Message);
+
+        // Completa: los negativos se guardan tal cual y el plan avanza.
+        avisos = await servicio.GuardarGrillaAsync(plan.Id, [.. comunes, Mes(bed.Id, 2, -30m)], PeriodosTest);
+        Assert.DoesNotContain(avisos, a => a.Contains("Autorizado vs Planificado"));
+        var bloque = (await servicio.BuildVmAsync(obraId)).Bloques.Single(b => b.AutorizanteId == bed.Id);
+        Assert.Equal(-40m, bloque.Valor(ConceptoPlanMonto.MontoAutorizado, null, null, Moneda.Pesos));
+        Assert.Equal(-30m, bloque.Valor(ConceptoPlanMonto.Mensual, 2030, 2, Moneda.Pesos));
+
+        await servicio.MarcarCargadaAsync(plan.Id);
+        Assert.Equal(EstadoPlanificacion.Cargada, (await servicio.BuildVmAsync(obraId)).Estado);
+    }
+
+    [Fact]
     public async Task GuardarGrilla_Desbalanceada_SeGuardaPeroNoPasaACargada()
     {
         var obraId = await CrearObraAsync(presupuestoOficial: 1000m);

@@ -202,21 +202,35 @@ public static class PlanificacionValidator
     }
 
     /// <summary>
+    /// Lo que falta planificar de un bloque en una moneda, medido en el sentido de su
+    /// autorizado: &gt; 0 falta, &lt; 0 se planificó de más. Un BED de economía lleva el
+    /// autorizado y los meses en negativo, así que ahí una diferencia Autorizado −
+    /// Planificado negativa es lo que resta cargar y no un exceso. Sin autorizado, todo lo
+    /// planificado está de más. ÚNICA implementación: la usan la grilla y el circuito.
+    /// </summary>
+    public static decimal Pendiente(decimal autorizado, decimal diferencia) =>
+        autorizado == 0m ? -Math.Abs(diferencia)
+        : autorizado < 0m ? -diferencia
+        : diferencia;
+
+    /// <summary>
     /// Regla "Autorizado vs Planificado = 0": en cada bloque y moneda, lo planificado
     /// (anticipo + curva completa, incluida la parte fuera del horizonte renderizado)
-    /// debe igualar el Monto Autorizado. Recibe las diferencias Autorizado − Planificado
+    /// debe igualar el Monto Autorizado. Recibe el autorizado y las diferencias Autorizado − Planificado
     /// ya calculadas (por el servicio o por la grilla); con alguna ≠ 0 devuelve el
     /// detalle. NO bloquea el guardado de la grilla (la página solo avisa); bloquea el
     /// cambio de paso a Cargada/Aprobada: un plan desbalanceado puede quedar registrado
     /// como borrador pero no avanzar en el circuito.
     /// </summary>
-    public static string? Balanceado(IEnumerable<(string Bloque, Moneda Moneda, decimal Diferencia)> diferencias)
+    public static string? Balanceado(IEnumerable<(string Bloque, Moneda Moneda, decimal Autorizado, decimal Diferencia)> diferencias)
     {
         var desbalances = diferencias.Where(d => d.Diferencia != 0m).ToList();
         if (desbalances.Count == 0) return null;
 
-        var detalle = string.Join("; ", desbalances.Select(d =>
-            $"{d.Bloque} en {d.Moneda}: {(d.Diferencia > 0 ? "falta planificar" : "planificado de más")} {Math.Abs(d.Diferencia):N2}"));
+        // El importe va con el signo de lo planificado: en una economía, "falta planificar -100,00".
+        var detalle = string.Join("; ", desbalances.Select(d => Pendiente(d.Autorizado, d.Diferencia) > 0
+            ? $"{d.Bloque} en {d.Moneda}: falta planificar {d.Diferencia:N2}"
+            : $"{d.Bloque} en {d.Moneda}: planificado de más {-d.Diferencia:N2}"));
         return $"Autorizado vs Planificado debe dar 0 en todos los bloques. {detalle}.";
     }
 }
