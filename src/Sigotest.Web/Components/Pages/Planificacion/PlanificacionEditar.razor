@@ -350,11 +350,19 @@ else
                                             {
                                                 var plegado = aniosPlegados.Contains((id, f.Anio));
                                                 var cantidad = vm.Periodos.Count(p => !p.EsAnual && p.Anio == f.Anio && SeMuestra(id, p));
-                                                <RadzenButton Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.ExtraSmall"
-                                                              Icon="@(plegado ? "chevron_right" : "expand_more")"
-                                                              Text="@($"{f.Anio} · {cantidad} {(cantidad == 1 ? "mes" : "meses")}")"
-                                                              aria-expanded="@(!plegado)" title="@($"{(plegado ? "Mostrar" : "Ocultar")} los meses de {f.Anio}")"
-                                                              Click="@(() => AlternarAnio(id, f.Anio))" />
+                                                <RadzenStack Orientation="Orientation.Horizontal" JustifyContent="JustifyContent.SpaceBetween" AlignItems="AlignItems.Center" Gap="0.25rem">
+                                                    <RadzenButton Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.ExtraSmall"
+                                                                  Icon="@(plegado ? "chevron_right" : "expand_more")"
+                                                                  Text="@($"{f.Anio} · {cantidad} {(cantidad == 1 ? "mes" : "meses")}")"
+                                                                  aria-expanded="@(!plegado)" title="@($"{(plegado ? "Mostrar" : "Ocultar")} los meses de {f.Anio}")"
+                                                                  Click="@(() => AlternarAnio(id, f.Anio))" />
+                                                    @if (puedeEditar)
+                                                    {
+                                                        <RadzenButton Icon="backspace" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Base" Variant="Variant.Text"
+                                                                      Disabled="@(procesando || !HayMesesConMonto(id, anio: f.Anio))" title="@($"Limpiar los meses de {f.Anio}")"
+                                                                      Click="@(() => LimpiarMesesAsync(id, anio: f.Anio))" />
+                                                    }
+                                                </RadzenStack>
                                             }
                                             else if (f.EsAnual)
                                             {
@@ -374,6 +382,15 @@ else
                                         var mon = m;
                                         <RadzenDataGridColumn TItem="FilaPlan" Title="@mon.ToString()" CssClass="rz-text-align-end" MinWidth="150px"
                                                               Sortable="false" Filterable="false" @key="mon">
+                                            <HeaderTemplate>
+                                                @mon
+                                                @if (puedeEditar)
+                                                {
+                                                    <RadzenButton Icon="backspace" Size="ButtonSize.ExtraSmall" ButtonStyle="ButtonStyle.Base" Variant="Variant.Text"
+                                                                  Disabled="@(procesando || !HayMesesConMonto(id, moneda: mon))" title="@($"Limpiar los meses en {mon}")"
+                                                                  Click="@(() => LimpiarMesesAsync(id, moneda: mon))" />
+                                                }
+                                            </HeaderTemplate>
                                             <Template Context="f">
                                                 @if (f.EsSubtotal)
                                                 {
@@ -1113,20 +1130,28 @@ else
                 $"{completados} {(completados == 1 ? "celda tomó" : "celdas tomaron")} el valor del mes anterior. Revisá y guardá.", 5000);
     }
 
-    private async Task LimpiarMesesAsync(int autId)
+    /// <summary>true si hay algún mes con monto entre los que limpiaría <see cref="LimpiarMesesAsync"/>.</summary>
+    private bool HayMesesConMonto(int autId, int? anio = null, Moneda? moneda = null) =>
+        vm!.CeldasALimpiar(autId, anio, moneda).Any(k => celdas.TryGetValue(k, out var v) && v is not (null or 0m));
+
+    /// <summary>Deja en blanco los meses del bloque: todos, los de un año o los de una moneda.</summary>
+    private async Task LimpiarMesesAsync(int autId, int? anio = null, Moneda? moneda = null)
     {
         if (procesando) return;
         procesando = true;
         try
         {
+            var bloque = vm!.Bloques.First(b => b.AutorizanteId == autId).Titulo;
+            var alcance = anio is not null ? $"los meses de {anio} de {bloque}, en todas las monedas"
+                : moneda is not null ? $"todos los meses en {moneda} de {bloque}"
+                : $"todos los meses de {bloque}, en todas las monedas";
             var ok = await DialogService.Confirm(
-                "Se dejan en blanco todos los meses del bloque (los años planificados como total no se tocan). El cambio queda pendiente hasta guardar. ¿Continuar?",
+                $"Se dejan en blanco {alcance} (los años planificados como total no se tocan). El cambio queda pendiente hasta guardar. ¿Continuar?",
                 "Limpiar meses", new ConfirmOptions { OkButtonText = "Limpiar", CancelButtonText = "Cancelar" });
             if (ok != true) return;
 
-            foreach (var m in vm!.Monedas)
-                foreach (var p in Mensuales)
-                    celdas[(autId, ConceptoPlanMonto.Mensual, p.Anio, p.Mes, m)] = null;
+            foreach (var clave in vm.CeldasALimpiar(autId, anio, moneda))
+                celdas[clave] = null;
             IrA(null);
         }
         finally { procesando = false; }
