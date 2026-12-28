@@ -206,4 +206,39 @@ public class PlanificacionValidatorTests
         Assert.Contains("Adicional N°1: 05/2030; BED N°1: 06/2030.", error);
         Assert.DoesNotContain("Obra Básica", error);
     }
+
+    // ── Autorizado vs Planificado, con economías (autorizado y meses en negativo) ──
+
+    [Theory]
+    [InlineData(100, 30, 1)]     // falta
+    [InlineData(100, 150, -1)]   // de más
+    [InlineData(100, 100, 0)]
+    [InlineData(-100, 0, 1)]     // economía sin meses: falta, no excede
+    [InlineData(-100, -30, 1)]
+    [InlineData(-100, -150, -1)]
+    [InlineData(-100, 50, 1)]    // meses cargados con el signo equivocado
+    [InlineData(-100, -100, 0)]
+    [InlineData(0, 50, -1)]      // sin autorizado, todo está de más
+    [InlineData(0, -50, -1)]
+    [InlineData(0, 0, 0)]
+    public void Pendiente_SeMideEnElSentidoDelAutorizado(int autorizado, int planificado, int signo) =>
+        Assert.Equal(signo, Math.Sign(PlanificacionValidator.Pendiente(autorizado, autorizado - planificado)));
+
+    [Fact]
+    public void Balanceado_NombraElDesvioConElSignoDeLoPlanificado()
+    {
+        Assert.Null(PlanificacionValidator.Balanceado([("BED N°1", Moneda.Pesos, -100m, 0m)]));
+
+        var error = PlanificacionValidator.Balanceado(
+        [
+            ("Obra Básica", Moneda.Pesos, 100m, 70m),
+            ("Adicional N°1", Moneda.Pesos, 100m, -50m),
+            ("BED N°1", Moneda.Pesos, -100m, -70m),
+            ("BED N°2", Moneda.Pesos, -100m, 50m)
+        ]);
+        Assert.Contains($"Obra Básica en Pesos: falta planificar {70m:N2}", error);
+        Assert.Contains($"Adicional N°1 en Pesos: planificado de más {50m:N2}", error);
+        Assert.Contains($"BED N°1 en Pesos: falta planificar {-70m:N2}", error);
+        Assert.Contains($"BED N°2 en Pesos: planificado de más {-50m:N2}", error);
+    }
 }
