@@ -1,3 +1,4 @@
+using SIGO.Components.Shared;
 using SIGO.Models;
 using SIGO.Models.Enums;
 
@@ -141,6 +142,63 @@ public static class PlanificacionValidator
 
         return $"El mes del anticipo no puede ser posterior al {etiquetaInicio} ({inicioMes:00}/{inicioAnio}). "
             + string.Join("; ", tardios) + ".";
+    }
+
+    /// <summary>
+    /// true si el mes cae fuera del plazo de la obra: antes del mes de inicio o después del
+    /// mes de fin. Un extremo sin fecha no limita; con un fin anterior al inicio (fechas
+    /// inconsistentes) vale el mes de inicio, como en el horizonte de la grilla. Los años
+    /// planificados como total no se evalúan: la cola anual es posterior al fin a propósito.
+    /// ÚNICA implementación: la usan la grilla, el circuito y el aviso al cambiar el plazo.
+    /// </summary>
+    public static bool FueraDePlazo(int anio, int mes, DateTime? inicio, DateTime? fin)
+    {
+        var periodo = (anio, mes);
+        if (inicio is { } i && periodo.CompareTo((i.Year, i.Month)) < 0) return true;
+        if (fin is not { } f) return false;
+        if (inicio > f) f = inicio.Value;
+        return periodo.CompareTo((f.Year, f.Month)) > 0;
+    }
+
+    /// <summary>
+    /// Los montos mensuales tienen que estar dentro del plazo de la obra: si se acortó (o se
+    /// corrió el inicio), hay que redistribuir los de los meses que quedaron afuera. Recibe
+    /// los meses con monto de cada bloque. Como <see cref="Balanceado"/>, NO bloquea el
+    /// guardado; bloquea el cambio de paso.
+    /// </summary>
+    public static string? MesesFueraDePlazo(IEnumerable<(string Bloque, int Anio, int Mes)> meses,
+        DateTime? inicio, DateTime? fin)
+    {
+        var porBloque = meses
+            .Where(m => FueraDePlazo(m.Anio, m.Mes, inicio, fin))
+            .GroupBy(m => m.Bloque)
+            .Select(g => $"{g.Key}: " + string.Join(", ",
+                g.Select(m => (m.Anio, m.Mes)).Distinct().Order().Select(m => $"{m.Mes:00}/{m.Anio}")))
+            .ToList();
+        return porBloque.Count == 0
+            ? null
+            : $"Hay montos en meses fuera del plazo de la obra: hay que redistribuirlos. {string.Join("; ", porBloque)}.";
+    }
+
+    /// <summary>
+    /// Aviso (nunca bloquea: la fecha sale de un acto administrativo) para confirmar un cambio
+    /// de plazo que deja afuera meses con montos. Recibe los montos de esos meses; null si no
+    /// hay ninguno.
+    /// </summary>
+    public static string? AvisoCambioDePlazo(IEnumerable<(int Anio, int Mes, Moneda Moneda, decimal Monto)> montos)
+    {
+        const int maximo = 12; // el aviso va en un diálogo: con más meses no se lee
+        var meses = montos
+            .GroupBy(m => (m.Anio, m.Mes))
+            .OrderBy(g => g.Key)
+            .Select(g => $"{g.Key.Mes:00}/{g.Key.Anio} ({string.Join(" y ", g.GroupBy(m => m.Moneda).OrderBy(x => x.Key)
+                .Select(x => $"{Fmt.Simbolo(x.Key)} {Fmt.Pesos(x.Sum(m => m.Monto))}"))})")
+            .ToList();
+        if (meses.Count == 0) return null;
+
+        var resto = meses.Count > maximo ? $" y {meses.Count - maximo} mes(es) más" : "";
+        return $"La planificación tiene montos en meses que quedan fuera del nuevo plazo: {string.Join("; ", meses.Take(maximo))}{resto}. "
+            + "Se conservan, pero hay que redistribuirlos para que el plan pueda avanzar en el circuito.";
     }
 
     /// <summary>

@@ -315,12 +315,20 @@ else
 
     private async Task EliminarProrrogaAsync(ProrrogaObraVM p)
     {
-        if (procesando) return;
+        if (procesando || obra is null) return;
         procesando = true;
         try
         {
+            // El aviso va en la misma pregunta. Si no es la última no corresponde: el servicio
+            // rechaza la eliminación y el plazo no cambia.
+            string? aviso = null;
+            if (p.Numero == obra.Prorrogas.Max(x => x.Numero)
+                && !await Persistencia.EjecutarAsync(
+                    async () => aviso = await ObraService.AvisoNuevoFinAsync(obra.Id, p.FechaFinAnterior), Notifications))
+                return;
+
             await UiAcciones.ConfirmarEliminarYRecargarAsync(DialogService, Notifications,
-                $"Eliminar la prórroga N°{p.Numero} restaura el fin de contrato al {p.FechaFinAnterior:dd/MM/yyyy}. ¿Continuar?",
+                $"Eliminar la prórroga N°{p.Numero} restaura el fin de contrato al {p.FechaFinAnterior:dd/MM/yyyy}. {(aviso is null ? "" : aviso + " ")}¿Continuar?",
                 () => ObraService.EliminarProrrogaAsync(p.Id, p.RowVersion),
                 "Prórroga eliminada", $"Fin de contrato vigente: {p.FechaFinAnterior:dd/MM/yyyy}.",
                 "Ya eliminada", "Otro usuario eliminó esta prórroga; se recargó el detalle.",

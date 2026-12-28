@@ -1,4 +1,5 @@
 using SIGO.Models.Enums;
+using SIGO.Services.Validaciones;
 
 namespace SIGO.Models.ViewModels;
 
@@ -74,8 +75,15 @@ public class PlanificacionVM
     /// <summary>Monedas mostradas en la grilla.</summary>
     public List<Moneda> Monedas { get; set; } = [Moneda.Pesos, Moneda.USD, Moneda.EUR];
 
-    /// <summary>Horizonte: meses del plazo + buckets anuales para la cola.</summary>
+    /// <summary>
+    /// Horizonte: meses del plazo + buckets anuales para la cola, más los períodos con montos
+    /// guardados que quedaron fuera de él (ver PlanificacionService.BuildVmAsync).
+    /// </summary>
     public List<PeriodoVM> Periodos { get; set; } = [];
+
+    /// <summary>true si es un mes fuera del plazo de la obra (regla en <see cref="PlanificacionValidator.FueraDePlazo"/>).</summary>
+    public bool EsFueraDePlazo(PeriodoVM p) =>
+        p.Mes is int mes && PlanificacionValidator.FueraDePlazo(p.Anio, mes, FechaInicio, FechaFin);
 
     public List<BloqueAutorizanteVM> Bloques { get; set; } = [];
 }
@@ -108,10 +116,9 @@ public class BloqueAutorizanteVM
 
     /// <summary>
     /// Detalle de la curva GUARDADA (Mensual/CalculoAnual) que cae FUERA del conjunto de
-    /// períodos renderizados por la grilla, en orden cronológico. GuardarGrillaAsync
-    /// preserva estos montos (obra larga / fin de contrato adelantado) y el export y el
-    /// snapshot los incluyen; la grilla los suma en los totales y los muestra en un aviso
-    /// porque no tienen celda editable. ÚNICA implementación del filtro: la suma
+    /// períodos renderizados por la grilla, en orden cronológico. BuildVmAsync agrega como
+    /// período todo lo guardado, así que normalmente está vacío; queda como resguardo de los
+    /// totales, porque GuardarGrillaAsync preserva lo que la página no editaba. ÚNICA implementación del filtro: la suma
     /// (<see cref="CurvaFueraDeHorizonte"/>) delega acá.
     /// <paramref name="periodosRender"/> = claves (Concepto, Anio, Mes) de los períodos
     /// que la grilla sí edita.
@@ -206,13 +213,6 @@ public class TotalesPlan(
 
     public decimal TotalAutorizado(Moneda moneda) =>
         bloques.Sum(b => MontoAutorizado(b.AutorizanteId, moneda));
-
-    /// <summary>
-    /// Curva guardada fuera del horizonte de un bloque (todas las monedas), para el
-    /// aviso de la grilla: montos que suman en los totales pero no tienen celda visible.
-    /// </summary>
-    public List<(int? Anio, int? Mes, Moneda Moneda, decimal Monto)> FueraDeHorizonte(int autorizanteId) =>
-        bloques.FirstOrDefault(b => b.AutorizanteId == autorizanteId)?.DetalleFueraDeHorizonte(render) ?? [];
 }
 
 /// <summary>

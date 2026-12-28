@@ -186,6 +186,23 @@ public class PlanificacionService(
             vm.Periodos = vm.Periodos.Where(p => !p.EsAnual).Concat(cola).ToList();
         }
 
+        // Lo mismo con los meses: si se acortó el plazo (o se corrió el inicio), los montos
+        // de los meses que salieron del horizonte seguían sumando sin celda para editarlos.
+        // Se agregan como filas; la página las marca "(fuera de plazo)" y el cambio de paso
+        // exige redistribuirlas (PlanificacionValidator.MesesFueraDePlazo).
+        var meses = vm.Periodos.Where(p => !p.EsAnual).ToHashSet();
+        var mesesFuera = vm.Bloques
+            .SelectMany(b => b.Valores)
+            .Where(kv => kv.Key.Concepto == ConceptoPlanMonto.Mensual && kv.Value != 0
+                && kv.Key.Anio.HasValue && kv.Key.Mes.HasValue)
+            .Select(kv => new PeriodoVM(kv.Key.Anio!.Value, kv.Key.Mes))
+            .Where(p => !meses.Contains(p))
+            .Distinct()
+            .ToList();
+        if (mesesFuera.Count > 0)
+            vm.Periodos = meses.Concat(mesesFuera).OrderBy(p => p.Anio).ThenBy(p => p.Mes)
+                .Concat(vm.Periodos.Where(p => p.EsAnual)).ToList();
+
         return vm;
     }
 
@@ -782,7 +799,8 @@ public class PlanificacionService(
 
     /// <summary>
     /// Reglas del circuito sobre el plan persistido, en orden: presupuesto de la obra
-    /// cargado, Autorizado vs Planificado = 0 (la básica contra ese presupuesto) y mes del
+    /// cargado, Autorizado vs Planificado = 0 (la básica contra ese presupuesto), ningún
+    /// monto en meses fuera del plazo de la obra y mes del
     /// anticipo ≤ mes de inicio de la obra (solo si la obra tiene acta o contrato: sin ellos
     /// el horizonte arranca en el mes actual y la regla cambiaría sola cada mes).
     /// ÚNICA implementación: el guardado las devuelve como avisos y el cambio de paso
@@ -795,7 +813,12 @@ public class PlanificacionService(
         {
             PlanificacionValidator.PresupuestoObra(obra.Presupuestos),
             PlanificacionValidator.Balanceado(
-                DiferenciasAutorizadoVsPlanificado(plan.Autorizantes, FilasEfectivas(plan.Autorizantes, obra.Presupuestos)))
+                DiferenciasAutorizadoVsPlanificado(plan.Autorizantes, FilasEfectivas(plan.Autorizantes, obra.Presupuestos))),
+            PlanificacionValidator.MesesFueraDePlazo(
+                plan.Autorizantes.OrderBy(a => a.Tipo).ThenBy(a => a.Numero).SelectMany(a => a.Montos
+                    .Where(m => m.Concepto == ConceptoPlanMonto.Mensual && m.Monto != 0 && m.Anio.HasValue && m.Mes.HasValue)
+                    .Select(m => (TituloBloque(a), m.Anio!.Value, m.Mes!.Value))),
+                obra.InicioEtiqueta is null ? null : obra.Inicio, obra.Fin)
         };
         if (obra.InicioEtiqueta is { } etiquetaInicio)
             reglas.Add(PlanificacionValidator.MesAnticipo(
@@ -824,10 +847,11 @@ public class PlanificacionService(
     /// Lo que el circuito necesita de la obra: nombre para los mails, estado computado,
     /// mes de inicio y presupuestos. <paramref name="InicioEtiqueta"/> null =
     /// la obra no tiene acta ni contrato: <paramref name="Inicio"/> cae en el mes actual
-    /// y la regla del mes del anticipo no se exige (cambiaría sola cada mes).
+    /// y ni la regla del mes del anticipo ni el inicio del plazo se exigen (cambiarían solos
+    /// cada mes). <paramref name="Fin"/> es el fin de contrato vigente.
     /// </summary>
     private sealed record DatosObra(string NombreCompleto, string Estado, DateTime Inicio,
-        string? InicioEtiqueta, PresupuestosObra Presupuestos);
+        string? InicioEtiqueta, DateTime? Fin, PresupuestosObra Presupuestos);
 
     /// <summary><see cref="DatosObra"/> leídos por proyección (sin cargar la entidad).</summary>
     private static async Task<DatosObra> DatosObraAsync(AppDbContext db, int obraId)
@@ -846,6 +870,7 @@ public class PlanificacionService(
             ObraValidator.Estado(o.Antecedentes, o.FechaActaInicio, o.FechaFinalContrato, DateTime.Today),
             InicioHorizonte(o.FechaActaInicio, o.FechaContrato),
             EtiquetaInicio(o.FechaActaInicio, o.FechaContrato),
+            o.FechaFinalContrato,
             new PresupuestosObra(o.PresupuestoOficial, o.PresupuestoOficialUSD, o.PresupuestoOficialEUR,
                 o.PresupuestoAdjudicado, o.PresupuestoAdjudicadoUSD, o.PresupuestoAdjudicadoEUR));
     }
@@ -901,7 +926,7 @@ public class PlanificacionService(
     /// Horizonte del plan: meses desde el inicio de la obra hasta el fin de contrato,
     /// más dos buckets anuales para la cola. Deriva de las fechas de la obra (no hardcodea
     /// como Flokzu). Acota a 120 meses por seguridad ante fechas inconsistentes (los
-    /// montos fuera del horizonte no se muestran, pero el guardado ya no los borra).
+    /// períodos con montos fuera del horizonte los agrega BuildVmAsync).
     /// </summary>
     private static List<PeriodoVM> PeriodosDe(Obra obra)
     {
