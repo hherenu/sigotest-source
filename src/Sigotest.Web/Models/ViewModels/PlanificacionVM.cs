@@ -86,6 +86,19 @@ public class PlanificacionVM
         p.Mes is int mes && PlanificacionValidator.FueraDePlazo(p.Anio, mes, FechaInicio, FechaFin);
 
     public List<BloqueAutorizanteVM> Bloques { get; set; } = [];
+
+    /// <summary>
+    /// Celdas mensuales de un bloque que vacía "Limpiar": todas, las de un año o las de una
+    /// moneda. Incluye los meses fuera de plazo (hay que poder sacarlos); nunca los años
+    /// planificados como total, el anticipo ni el autorizado.
+    /// </summary>
+    public List<(int AutorizanteId, ConceptoPlanMonto Concepto, int? Anio, int? Mes, Moneda Moneda)> CeldasALimpiar(
+        int autorizanteId, int? anio = null, Moneda? moneda = null) =>
+        [.. from m in Monedas
+            where moneda is null || m == moneda
+            from p in Periodos
+            where !p.EsAnual && (anio is null || p.Anio == anio)
+            select (autorizanteId, ConceptoPlanMonto.Mensual, (int?)p.Anio, p.Mes, m)];
 }
 
 /// <summary>Un período del horizonte: mensual (Anio+Mes) o anual (solo Anio).</summary>

@@ -154,4 +154,49 @@ public class PlanificacionVMTests
         Assert.Equal(700m, b.ValorAnticipo(Moneda.Pesos));
         Assert.Equal(10m, b.ValorAnticipo(Moneda.USD));
     }
+
+    // ── Limpiar meses: todo el bloque, un año o una moneda ──
+
+    private static PlanificacionVM VmParaLimpiar() => new()
+    {
+        Monedas = [Moneda.Pesos, Moneda.USD],
+        FechaFin = new DateTime(2031, 1, 31),
+        // 02/2031 quedó fuera de plazo; 2031 también tiene un total anual.
+        Periodos = [new(2030, 11), new(2030, 12), new(2031, 1), new(2031, 2), new(2031, null), new(2032, null)]
+    };
+
+    [Fact]
+    public void CeldasALimpiar_PorAnio_TodasLasMonedas_SinElTotalAnual()
+    {
+        var celdas = VmParaLimpiar().CeldasALimpiar(7, anio: 2031);
+
+        // Incluye el mes fuera de plazo y no toca 2030 ni los totales anuales.
+        Assert.Equal(
+        [
+            (7, ConceptoPlanMonto.Mensual, 2031, 1, Moneda.Pesos),
+            (7, ConceptoPlanMonto.Mensual, 2031, 2, Moneda.Pesos),
+            (7, ConceptoPlanMonto.Mensual, 2031, 1, Moneda.USD),
+            (7, ConceptoPlanMonto.Mensual, 2031, 2, Moneda.USD)
+        ], celdas);
+        Assert.Empty(VmParaLimpiar().CeldasALimpiar(7, anio: 2032)); // solo tiene total anual
+    }
+
+    [Fact]
+    public void CeldasALimpiar_PorMoneda_TodosLosMesesDeEsaMoneda()
+    {
+        var celdas = VmParaLimpiar().CeldasALimpiar(7, moneda: Moneda.USD);
+
+        Assert.Equal(4, celdas.Count);
+        Assert.All(celdas, c => Assert.Equal(Moneda.USD, c.Moneda));
+        Assert.All(celdas, c => Assert.NotNull(c.Mes));
+    }
+
+    [Fact]
+    public void CeldasALimpiar_SinFiltro_TodosLosMesesDelBloque()
+    {
+        var celdas = VmParaLimpiar().CeldasALimpiar(7);
+
+        Assert.Equal(8, celdas.Distinct().Count());
+        Assert.All(celdas, c => Assert.Equal((7, ConceptoPlanMonto.Mensual), (c.AutorizanteId, c.Concepto)));
+    }
 }
