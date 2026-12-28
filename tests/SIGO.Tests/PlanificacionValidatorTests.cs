@@ -115,6 +115,54 @@ public class PlanificacionValidatorTests
     public void AdicionalSobreLimite_SinPresupuestoEnLaMoneda_NoCompara() =>
         Assert.Null(PlanificacionValidator.AdicionalSobreLimite("BED N°1", Moneda.EUR, 999m, 0m, "Presupuesto oficial"));
 
+    // ── Meses fuera del plazo de la obra ───────────────────────────────────────
+
+    [Theory]
+    [InlineData(2030, 2, true)]   // antes del mes de inicio
+    [InlineData(2030, 3, false)]  // mes de inicio, aunque el acta sea del 15
+    [InlineData(2031, 6, false)]  // mes de fin, aunque termine el 10
+    [InlineData(2031, 7, true)]
+    [InlineData(2032, 1, true)]   // se compara (año, mes), no el mes suelto
+    public void FueraDePlazo_ComparaPorMes(int anio, int mes, bool fuera) =>
+        Assert.Equal(fuera, PlanificacionValidator.FueraDePlazo(anio, mes, new DateTime(2030, 3, 15), new DateTime(2031, 6, 10)));
+
+    [Fact]
+    public void FueraDePlazo_UnExtremoSinFechaNoLimita()
+    {
+        Assert.False(PlanificacionValidator.FueraDePlazo(2000, 1, null, new DateTime(2031, 6, 10)));
+        Assert.False(PlanificacionValidator.FueraDePlazo(2050, 1, new DateTime(2030, 3, 15), null));
+        // Fin anterior al inicio: queda el mes de inicio, como en la grilla.
+        Assert.False(PlanificacionValidator.FueraDePlazo(2030, 3, new DateTime(2030, 3, 15), new DateTime(2029, 1, 1)));
+        Assert.True(PlanificacionValidator.FueraDePlazo(2030, 4, new DateTime(2030, 3, 15), new DateTime(2029, 1, 1)));
+    }
+
+    [Fact]
+    public void MesesFueraDePlazo_EnumeraPorBloqueSoloLosDeAfuera()
+    {
+        var fin = new DateTime(2030, 6, 30);
+        Assert.Null(PlanificacionValidator.MesesFueraDePlazo([("Obra Básica", 2030, 6)], null, fin));
+        Assert.Equal(
+            "Hay montos en meses fuera del plazo de la obra: hay que redistribuirlos. Obra Básica: 07/2030, 08/2030; BED N°1: 01/2031.",
+            PlanificacionValidator.MesesFueraDePlazo(
+                [("Obra Básica", 2030, 8), ("Obra Básica", 2030, 7), ("Obra Básica", 2030, 7), ("Obra Básica", 2030, 5),
+                 ("Adicional N°1", 2030, 6), ("BED N°1", 2031, 1)], null, fin));
+    }
+
+    [Fact]
+    public void AvisoCambioDePlazo_SumaPorMesYMoneda_YAcotaLaLista()
+    {
+        Assert.Null(PlanificacionValidator.AvisoCambioDePlazo([]));
+
+        var aviso = PlanificacionValidator.AvisoCambioDePlazo(
+            [(2030, 8, Moneda.Pesos, 5m), (2030, 7, Moneda.USD, 3m), (2030, 7, Moneda.Pesos, 1000m), (2030, 7, Moneda.Pesos, 500m)]);
+        Assert.Contains("07/2030 ($ 1.500,00 y US$ 3,00); 08/2030 ($ 5,00). ", aviso);
+
+        var largo = PlanificacionValidator.AvisoCambioDePlazo(
+            Enumerable.Range(0, 14).Select(i => (2030 + i / 12, i % 12 + 1, Moneda.Pesos, 1m)));
+        Assert.Contains("12/2030 ($ 1,00) y 2 mes(es) más.", largo);
+        Assert.DoesNotContain("01/2031", largo);
+    }
+
     // ── Mes del anticipo ≤ mes de inicio de la obra ────────────────────────────
 
     private const string Acta = "mes del acta de inicio";

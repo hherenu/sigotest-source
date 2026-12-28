@@ -69,6 +69,13 @@
         procesando = true;
         try
         {
+            // Al modificar, la fecha puede adelantarse y dejar afuera meses planificados (el
+            // alta siempre extiende). Una fecha inválida no pregunta: la rechaza el servicio.
+            if (Prorroga is not null && EsLaUltima && datos.FechaFinNueva?.Date > FechaFinAnterior.Date
+                && !await UiAcciones.ConfirmarCambioDePlazoAsync(DialogService, Notifications,
+                    () => ObraService.AvisoNuevoFinAsync(ObraId, datos.FechaFinNueva)))
+                return;
+
             // Los rechazos de negocio (fecha no posterior a la vigente) llegan como
             // InvalidOperationException del servicio: Persistencia los notifica.
             if (!await Persistencia.EjecutarAsync(() => datos is EditarProrrogaVM editada

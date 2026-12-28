@@ -495,6 +495,125 @@ public class PlanificacionServiceTests(LocalDbFixture fx) : IClassFixture<LocalD
         Assert.Equal(999m, montos[1].Monto);  // preservado
     }
 
+    // ── Cambio de plazo con meses planificados ───────────────────────────────
+
+    /// <summary>
+    /// Obra 01/2030..06/2030 prorrogada a 03/2031, con la básica (100) repartida en 06/2030
+    /// (40) y 02/2031 (60): eliminar o adelantar la prórroga deja afuera feb/2031.
+    /// </summary>
+    private async Task<(int ObraId, int PlanId, int BasicaId, ObraService Obras, PlanificacionService Servicio)> CrearPlanProrrogadoAsync()
+    {
+        int obraId;
+        await using (var db = fx.CrearContexto())
+        {
+            var obra = new Obra
+            {
+                Nombre = $"Obra plan {Guid.NewGuid():N}", NumeroLicitacion = $"LP {Guid.NewGuid():N}", PresupuestoOficial = 100m,
+                FechaActaInicio = new DateTime(2030, 1, 15), FechaFinalContrato = new DateTime(2030, 6, 30)
+            };
+            db.Obras.Add(obra);
+            await db.SaveChangesAsync();
+            obraId = obra.Id;
+        }
+        var obras = new ObraService(new TestDbFactory(fx.Options), new FakeCurrentUser(Roles.Admin));
+        await obras.AgregarProrrogaAsync(new NuevaProrrogaVM { ObraId = obraId, FechaFinNueva = new DateTime(2031, 3, 31) });
+
+        var (servicio, _) = Crear(Roles.Admin);
+        var plan = await servicio.GetOrCreateAsync(obraId);
+        var basica = await servicio.AgregarAutorizanteAsync(plan.Id, TipoAutorizante.Basica, null, null);
+        var vm = await servicio.BuildVmAsync(obraId);
+        var avisos = await servicio.GuardarGrillaAsync(plan.Id,
+            [new(basica.Id, ConceptoPlanMonto.Mensual, 2030, 6, Moneda.Pesos, 40m),
+             new(basica.Id, ConceptoPlanMonto.Mensual, 2031, 2, Moneda.Pesos, 60m)], vm.Periodos, vm.RowVersion);
+        Assert.Empty(avisos); // con la prórroga, todo dentro del plazo
+        return (obraId, plan.Id, basica.Id, obras, servicio);
+    }
+
+    private static async Task EliminarProrrogaAsync(ObraService obras, int obraId)
+    {
+        var p = (await obras.ObtenerDetalleAsync(obraId))!.Prorrogas.Single();
+        Assert.True(await obras.EliminarProrrogaAsync(p.Id, p.RowVersion));
+    }
+
+    [Fact]
+    public async Task PlazoAcortado_LosMesesDeAfueraSonEditables_YHayQueRedistribuirlosParaCargar()
+    {
+        var (obraId, planId, basicaId, obras, servicio) = await CrearPlanProrrogadoAsync();
+        await EliminarProrrogaAsync(obras, obraId);
+
+        // feb/2031 sigue en la grilla, marcado, después de los meses del plazo y antes de la
+        // cola anual; ene y mar/2031 (sin montos) no.
+        var vm = await servicio.BuildVmAsync(obraId);
+        var fuera = new PeriodoVM(2031, 2);
+        Assert.Equal(fuera, vm.Periodos.Last(p => !p.EsAnual));
+        Assert.Equal(fuera, Assert.Single(vm.Periodos, vm.EsFueraDePlazo));
+        Assert.Equal([2031, 2032], vm.Periodos.SkipWhile(p => !p.EsAnual).Select(p => p.Anio));
+        Assert.Equal(60m, vm.Bloques.Single().Valor(ConceptoPlanMonto.Mensual, 2031, 2, Moneda.Pesos));
+
+        // Aunque cuadra con el presupuesto, no pasa a Cargada.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => servicio.MarcarCargadaAsync(planId));
+        Assert.Contains("fuera del plazo de la obra", ex.Message);
+        Assert.Contains("Obra Básica: 02/2031", ex.Message);
+
+        // Redistribuido desde la grilla: la fila desaparece y el plan avanza.
+        Assert.Empty(await servicio.GuardarGrillaAsync(planId,
+            [new(basicaId, ConceptoPlanMonto.Mensual, 2030, 6, Moneda.Pesos, 100m)], vm.Periodos, vm.RowVersion));
+        Assert.DoesNotContain(fuera, (await servicio.BuildVmAsync(obraId)).Periodos);
+        await servicio.MarcarCargadaAsync(planId);
+    }
+
+    [Fact]
+    public async Task PlazoAcortado_ConElPlanCargadoOAprobado_NoAvanza()
+    {
+        var (obraId, planId, _, obras, servicio) = await CrearPlanProrrogadoAsync();
+        await servicio.MarcarCargadaAsync(planId);
+        await EliminarProrrogaAsync(obras, obraId);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => servicio.AprobarAsync(planId));
+        Assert.Contains("fuera del plazo de la obra", ex.Message);
+
+        // Con el plazo de vuelta se aprueba; si se acorta después, no se toma conocimiento.
+        await obras.AgregarProrrogaAsync(new NuevaProrrogaVM { ObraId = obraId, FechaFinNueva = new DateTime(2031, 3, 31) });
+        await servicio.AprobarAsync(planId);
+        await EliminarProrrogaAsync(obras, obraId);
+        ex = await Assert.ThrowsAsync<InvalidOperationException>(() => servicio.TomarConocimientoAsync(planId));
+        Assert.Contains("fuera del plazo de la obra", ex.Message);
+        // La salida: el Gerente lo devuelve a revisión.
+        await servicio.EnviarARevisionAsync(planId, "Se acortó el plazo", null);
+    }
+
+    [Fact]
+    public async Task AvisoDeCambioDePlazo_SoloPorLosMesesQueSacaElCambio()
+    {
+        var (obraId, _, _, obras, _) = await CrearPlanProrrogadoAsync();
+
+        // Nuevo fin: feb/2031 adentro no avisa; afuera sí, con el importe.
+        Assert.Null(await obras.AvisoNuevoFinAsync(obraId, new DateTime(2031, 2, 1)));
+        Assert.Contains("02/2031 ($ 60,00)", await obras.AvisoNuevoFinAsync(obraId, new DateTime(2031, 1, 31)));
+
+        // Ficha: con prórrogas manda el fin de la base; correr el inicio también saca meses.
+        var ficha = (await obras.ObtenerAsync(obraId))!;
+        ficha.FechaFinalContrato = new DateTime(2030, 6, 30);
+        Assert.Null(await obras.AvisoCambioDePlazoAsync(ficha));
+        ficha.FechaActaInicio = new DateTime(2030, 7, 1);
+        var aviso = await obras.AvisoCambioDePlazoAsync(ficha);
+        Assert.Contains("06/2030 ($ 40,00)", aviso);
+        Assert.DoesNotContain("02/2031", aviso);
+
+        // Ya acortado: lo que estaba afuera no se vuelve a avisar.
+        await EliminarProrrogaAsync(obras, obraId);
+        ficha = (await obras.ObtenerAsync(obraId))!;
+        ficha.FechaFinalContrato = new DateTime(2030, 6, 15);
+        Assert.Null(await obras.AvisoCambioDePlazoAsync(ficha));
+        ficha.FechaFinalContrato = new DateTime(2030, 5, 31);
+        aviso = await obras.AvisoCambioDePlazoAsync(ficha);
+        Assert.Contains("06/2030", aviso);
+        Assert.DoesNotContain("02/2031", aviso);
+
+        // Un Director sin la obra asignada no ve sus montos.
+        var ajeno = new ObraService(new TestDbFactory(fx.Options), new FakeCurrentUser(Roles.Director));
+        Assert.Null(await ajeno.AvisoNuevoFinAsync(obraId, new DateTime(2030, 5, 31)));
+    }
+
     [Fact]
     public async Task GuardarGrilla_SinBloques_Rechaza()
     {

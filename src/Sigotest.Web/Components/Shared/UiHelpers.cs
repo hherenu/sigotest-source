@@ -215,6 +215,19 @@ public static class UiAcciones
     }
 
     /// <summary>
+    /// Confirma un cambio de plazo de la obra que deja fuera meses planificados: true si se
+    /// puede seguir (no hay aviso o el usuario aceptó), false si canceló o falló la consulta.
+    /// </summary>
+    public static async Task<bool> ConfirmarCambioDePlazoAsync(
+        DialogService dialogos, NotificationService notif, Func<Task<string?>> consultarAviso)
+    {
+        string? aviso = null;
+        if (!await Persistencia.EjecutarAsync(async () => aviso = await consultarAviso(), notif)) return false;
+        return aviso is null || await dialogos.Confirm($"{aviso} ¿Continuar?", "Cambio de plazo",
+            new ConfirmOptions { OkButtonText = "Cambiar el plazo", CancelButtonText = "Cancelar" }) == true;
+    }
+
+    /// <summary>
     /// Variante para las eliminaciones con patrón bool-false ("ya eliminado por otro
     /// usuario"): el servicio devuelve false si el registro ya no existía y ese caso
     /// se informa como Info, no como éxito. La página recarga en Eliminado y en

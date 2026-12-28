@@ -231,7 +231,7 @@ else
                 {
                     var id = bloque.AutorizanteId;
                     var estado = EstadoBloque(id);
-                    var fueraHorizonte = Totales.FueraDeHorizonte(id);
+                    var fueraDePlazo = MesesFueraDePlazo(id);
                     @* @key: sin esto, al quitar un bloque Blazor puede reutilizar los inputs del bloque equivocado. *@
                     <RadzenTabsItem @key="id" Text="@bloque.Titulo">
                         <Template>
@@ -256,20 +256,18 @@ else
                                 <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" Shade="Shade.Lighter"
                                              AllowClose="false" class="rz-mb-2">@avisoAdicional</RadzenAlert>
                             }
-                            @if (fueraHorizonte.Count > 0)
+                            @if (fueraDePlazo.Count > 0)
                             {
-                                @* Montos guardados cuyo período quedó fuera del plazo actual de la obra
-                                   (típicamente un fin de contrato adelantado): no tienen celda en la
-                                   grilla, pero suman en los totales, el balance, el export y el snapshot,
-                                   y el guardado los preserva. Sin este aviso solo se notaban porque el
-                                   total no cuadraba con las celdas. *@
+                                @* Montos en meses que quedaron fuera del plazo actual de la obra (típicamente
+                                   un fin de contrato adelantado): tienen su fila marcada en la grilla y suman
+                                   en los totales, el balance, el export y el snapshot. El aviso se ve en
+                                   cualquier estado del plan, también cuando ya no se edita. *@
                                 <RadzenAlert AlertStyle="AlertStyle.Warning" Variant="Variant.Flat" Shade="Shade.Lighter"
                                              AllowClose="false" class="rz-mb-2">
-                                    Incluye @string.Join("; ", fueraHorizonte.Select(f =>
-                                        $"{Fmt.Simbolo(f.Moneda)} {Fmt.Pesos(f.Monto)} ({PeriodoFuera(f.Anio, f.Mes)})"))
-                                    planificados fuera del plazo actual de la obra. Suman en los totales y en el balance,
-                                    y se conservan al guardar; para editarlos, corregí la fecha de fin de la obra para que
-                                    esos períodos vuelvan a la grilla.
+                                    Hay montos en meses fuera del plazo actual de la obra
+                                    (@string.Join(", ", fueraDePlazo.Select(p => $"{Fmt.MesCorto(p.Mes!.Value).ToLower()}/{p.Anio}"))).
+                                    Suman en los totales y en el balance: hay que redistribuirlos dentro del plazo para que el
+                                    plan pueda avanzar en el circuito.
                                 </RadzenAlert>
                             }
                             @* ── Autorizado y anticipo: valores únicos por bloque, fuera de la grilla ── *@
@@ -351,7 +349,7 @@ else
                                             @if (f.EsSubtotal)
                                             {
                                                 var plegado = aniosPlegados.Contains((id, f.Anio));
-                                                var cantidad = vm.Periodos.Count(p => !p.EsAnual && p.Anio == f.Anio);
+                                                var cantidad = vm.Periodos.Count(p => !p.EsAnual && p.Anio == f.Anio && SeMuestra(id, p));
                                                 <RadzenButton Variant="Variant.Text" ButtonStyle="ButtonStyle.Base" Size="ButtonSize.ExtraSmall"
                                                               Icon="@(plegado ? "chevron_right" : "expand_more")"
                                                               Text="@($"{f.Anio} · {cantidad} {(cantidad == 1 ? "mes" : "meses")}")"
@@ -367,7 +365,7 @@ else
                                             }
                                             else
                                             {
-                                                <span class="rz-pl-4">@Fmt.MesCorto(f.Mes!.Value) @f.Anio</span>
+                                                <span class="rz-pl-4">@Fmt.MesCorto(f.Mes!.Value) @f.Anio@(vm.EsFueraDePlazo(new PeriodoVM(f.Anio, f.Mes)) ? " (fuera de plazo)" : "")</span>
                                             }
                                         </Template>
                                     </RadzenDataGridColumn>
@@ -717,9 +715,27 @@ else
         => celdas[(autId, c, anio, mes, mon)] = v != 0 ? v : null;
 
     // true si el año tiene filas mensuales además del bucket anual (bucket huérfano
-    // de un plazo extendido). O(períodos) por fila anual: son 2-4 filas, sin caché.
+    // de un plazo extendido). Los meses fuera de plazo no cuentan: ahí el año es cola normal
+    // y lo que hay que redistribuir son los meses. O(períodos) por fila anual: son 2-4 filas,
+    // sin caché.
     private bool AnioTambienMensual(int anio) =>
-        vm!.Periodos.Any(p => !p.EsAnual && p.Anio == anio);
+        vm!.Periodos.Any(p => !p.EsAnual && p.Anio == anio && !vm.EsFueraDePlazo(p));
+
+    /// <summary>true si el bloque tiene un monto tipeado en el mes, en alguna moneda.</summary>
+    private bool TieneMontoEnMes(int autId, PeriodoVM p) =>
+        vm!.Monedas.Any(m => celdas.TryGetValue((autId, ConceptoPlanMonto.Mensual, p.Anio, p.Mes, m), out var v) && v is not (null or 0m));
+
+    /// <summary>Meses fuera del plazo de la obra con monto en el bloque (sobre lo tipeado).</summary>
+    private List<PeriodoVM> MesesFueraDePlazo(int autId) =>
+        Mensuales.Where(p => vm!.EsFueraDePlazo(p) && TieneMontoEnMes(autId, p)).ToList();
+
+    /// <summary>
+    /// Los meses fuera de plazo solo van en los bloques que tienen (o tenían guardado) un
+    /// monto en ellos: los períodos son de todo el plan y en los demás no hay qué corregir.
+    /// </summary>
+    private bool SeMuestra(int autId, PeriodoVM p) =>
+        !vm!.EsFueraDePlazo(p) || TieneMontoEnMes(autId, p)
+        || vm.Monedas.Any(m => ValorGuardado((autId, ConceptoPlanMonto.Mensual, p.Anio, p.Mes, m)) != 0);
 
     private void AlternarAnio(int autorizanteId, int anio)
     {
@@ -742,7 +758,7 @@ else
 
     /// <summary>
     /// Estado de balance del bloque, en el orden en que importa: excede (bloquea Cargada) >
-    /// falta planificar > sin montos > cuadra.
+    /// falta planificar > meses fuera de plazo > sin montos > cuadra.
     /// </summary>
     private (string Texto, BadgeStyle Estilo) EstadoBloque(int autorizanteId)
     {
@@ -750,6 +766,7 @@ else
         var diferencias = vm!.Monedas.Select(m => totales.AutorizadoVsPlanificado(autorizanteId, m)).ToList();
         if (diferencias.Any(d => d < 0)) return ("Excede lo autorizado", BadgeStyle.Danger);
         if (diferencias.Any(d => d > 0)) return ("Falta planificar", BadgeStyle.Warning);
+        if (MesesFueraDePlazo(autorizanteId).Count > 0) return ("Meses fuera de plazo", BadgeStyle.Warning);
         if (MonedasConMontos(autorizanteId).Count == 0) return ("Sin montos", BadgeStyle.Secondary);
         return ("Cuadra", BadgeStyle.Success);
     }
@@ -784,6 +801,11 @@ else
             vm.Bloques.SelectMany(b => vm.Monedas.Select(m =>
                 (b.Titulo, m, totales.AutorizadoVsPlanificado(b.AutorizanteId, m)))));
         if (balance is not null) lista.Add(balance);
+
+        var fuera = PlanificacionValidator.MesesFueraDePlazo(
+            vm.Bloques.SelectMany(b => MesesFueraDePlazo(b.AutorizanteId).Select(p => (b.Titulo, p.Anio, p.Mes!.Value))),
+            vm.FechaInicio, vm.FechaFin);
+        if (fuera is not null) lista.Add(fuera);
 
         // Mismo mes, mismo criterio y mismo texto que el servicio (vienen en el VM): sin
         // acta ni contrato no hay mes de inicio contra el que comparar el anticipo.
@@ -883,7 +905,7 @@ else
         if (!filasPorBloque.TryGetValue(autId, out var filas))
         {
             filas = new List<FilaPlan>();
-            foreach (var grupo in vm!.Periodos.GroupBy(p => (p.Anio, p.EsAnual)))
+            foreach (var grupo in vm!.Periodos.Where(p => SeMuestra(autId, p)).GroupBy(p => (p.Anio, p.EsAnual)))
             {
                 if (grupo.Key.EsAnual)
                 {
@@ -1017,6 +1039,9 @@ else
     /// <summary>Períodos mensuales del plan (los años planificados como total no entran en las herramientas).</summary>
     private IEnumerable<PeriodoVM> Mensuales => vm!.Periodos.Where(p => !p.EsAnual);
 
+    /// <summary>Los meses que las herramientas pueden completar: nunca los que quedaron fuera del plazo.</summary>
+    private IEnumerable<PeriodoVM> MensualesEnPlazo => Mensuales.Where(p => !vm!.EsFueraDePlazo(p));
+
     /// <summary>"Restan $ X por planificar", "Excede en $ X" o "cuadra", según el signo de la diferencia.</summary>
     private static string TextoDiferencia(decimal d, Moneda m) =>
         d > 0 ? $"Restan {Fmt.Simbolo(m)} {Fmt.Pesos(d)} por planificar"
@@ -1030,7 +1055,7 @@ else
         {
             var resto = AutorizadoVsPlanificado(autId, m);
             if (resto <= 0) continue;
-            var vacios = Mensuales
+            var vacios = MensualesEnPlazo
                 .Where(p => (celdas.TryGetValue((autId, ConceptoPlanMonto.Mensual, p.Anio, p.Mes, m), out var v) ? v : null) is null or 0)
                 .ToList();
             if (vacios.Count == 0) continue;
@@ -1058,7 +1083,7 @@ else
         foreach (var m in vm!.Monedas)
         {
             decimal? anterior = null;
-            foreach (var p in Mensuales)
+            foreach (var p in MensualesEnPlazo)
             {
                 var key = (autId, ConceptoPlanMonto.Mensual, p.Anio, p.Mes, m);
                 var actual = celdas.TryGetValue(key, out var v) ? v : null;
@@ -1147,10 +1172,6 @@ else
 
     // La etiqueta del tipo vive en PlanificacionService (única implementación).
     private static string TipoTexto(TipoAutorizante t) => PlanificacionService.TipoTexto(t);
-
-    /// <summary>Etiqueta del período de un monto fuera de horizonte ("jun/2030" o "año 2031").</summary>
-    private static string PeriodoFuera(int? anio, int? mes) =>
-        mes.HasValue ? $"{Fmt.MesCorto(mes.Value).ToLower()}/{anio}" : $"año {anio}";
 
     /// <summary>
     /// Fecha del anticipo del bloque para el picker (null = sin mes / clave sin sembrar).

@@ -4,6 +4,7 @@
 @inject ObraService ObraService
 @inject NavigationManager Nav
 @inject NotificationService Notifications
+@inject DialogService DialogService
 
 <PageTitle>@Titulo</PageTitle>
 
@@ -287,6 +288,10 @@ else
         guardando = true;
         try
         {
+            if (Id is not null && !await UiAcciones.ConfirmarCambioDePlazoAsync(DialogService, Notifications,
+                    () => ObraService.AvisoCambioDePlazoAsync(obra)))
+                return;
+
             await UiAcciones.GuardarYNavegarAsync(Notifications, Nav,
                 async () =>
                 {

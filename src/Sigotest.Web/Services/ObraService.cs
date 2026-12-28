@@ -359,6 +359,49 @@ public class ObraService(IDbContextFactory<AppDbContext> dbFactory, ICurrentUser
         return true;
     }
 
+    // ── Cambio de plazo con planificación cargada ────────────────────────────────
+
+    /// <summary>
+    /// Aviso para confirmar un nuevo fin de contrato (modificar o eliminar una prórroga) que
+    /// deja afuera meses con montos planificados. Null si no deja ninguno.
+    /// </summary>
+    public async Task<string?> AvisoNuevoFinAsync(int obraId, DateTime? finNuevo)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var obra = await Visibles(db.Obras.AsNoTracking()).FirstOrDefaultAsync(o => o.Id == obraId);
+        return obra is null
+            ? null
+            : await AvisoCambioDePlazoAsync(db, obra, obra.FechaActaInicio ?? obra.FechaContrato, finNuevo);
+    }
+
+    /// <summary>
+    /// Como <see cref="AvisoNuevoFinAsync"/>, para la ficha: ahí también puede cambiar el
+    /// inicio. Con prórrogas el fin no se toma del VM, igual que en <see cref="ActualizarAsync"/>.
+    /// </summary>
+    public async Task<string?> AvisoCambioDePlazoAsync(ObraVM vm)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync();
+        var obra = await Visibles(db.Obras.AsNoTracking()).FirstOrDefaultAsync(o => o.Id == vm.Id);
+        if (obra is null) return null;
+        var fin = await db.ProrrogasObra.AnyAsync(p => p.ObraId == vm.Id) ? obra.FechaFinalContrato : vm.FechaFinalContrato;
+        return await AvisoCambioDePlazoAsync(db, obra, vm.FechaActaInicio ?? vm.FechaContrato, fin);
+    }
+
+    /// <summary>Solo los meses que saca ESTE cambio: los que ya estaban fuera de plazo no se repiten.</summary>
+    private static async Task<string?> AvisoCambioDePlazoAsync(AppDbContext db, Obra obra, DateTime? inicioNuevo, DateTime? finNuevo)
+    {
+        var inicio = obra.FechaActaInicio ?? obra.FechaContrato;
+        var montos = await db.PlanMontos.AsNoTracking()
+            .Where(m => m.Autorizante.Planificacion.ObraId == obra.Id && m.Concepto == ConceptoPlanMonto.Mensual
+                && m.Monto != 0 && m.Anio != null && m.Mes != null)
+            .Select(m => new { Anio = m.Anio!.Value, Mes = m.Mes!.Value, m.Moneda, m.Monto })
+            .ToListAsync();
+        return PlanificacionValidator.AvisoCambioDePlazo(montos
+            .Where(m => PlanificacionValidator.FueraDePlazo(m.Anio, m.Mes, inicioNuevo, finNuevo)
+                && !PlanificacionValidator.FueraDePlazo(m.Anio, m.Mes, inicio, obra.FechaFinalContrato))
+            .Select(m => (m.Anio, m.Mes, m.Moneda, m.Monto)));
+    }
+
     // ── helpers ──────────────────────────────────────────────────────────────────
 
     /// <summary>true si la obra tiene prórrogas posteriores a esta (parten de su fecha).</summary>
